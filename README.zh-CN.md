@@ -6,11 +6,9 @@
 
 配套仓库：[dsh-model-orchestrator](https://github.com/JuanJuanQingQuan/dsh-model-orchestrator)（用于 DeepSeek Harness 的同轨迹运行时切换插件）。
 
-## 工作原理
+## 工作与 Hook 流程
 
-### 1. 无侵入 Hook 与角色协作架构
-
-和直接改写 `CLAUDE.md` / `AGENTS.md` 的模板脚本不同，这套方案利用两个 CLI 原生的 hook 与子代理配置，把**策略注入**、**硬卡口拦截**和**角色执行**拆成三层：
+这套安装包不改写你的 `CLAUDE.md` / `AGENTS.md`，而是借助两个 CLI 原生的 hook 与角色文件，把**策略注入**、**硬卡口拦截**和**子代理执行**串起来：
 
 ```mermaid
 flowchart TB
@@ -29,31 +27,11 @@ flowchart TB
     R --> M
 ```
 
-- **静态 `SessionStart` 注入**：只在 `startup`、`resume`、`clear`、`compact`、`fork` 注入一次完全相同的策略文本，不污染用户规则文件，也不会每轮重复塞上下文浪费 Token；卸载时一条记录删干净。
-- **确定性 `PreToolUse` 硬卡口（Claude Code）**：在真正发出子代理请求前，直接拦掉禁用模型/档位、通用调用缺参、信息不全的 `worker` 以及满仓盲扫的 `reviewer`。
-- **只读沙盒兜底（Codex）**：`scout`、`reviewer`、`reviewer-logic` 自动带上 `sandbox_mode = "read-only"`，不只靠提示词自觉。
-- **传指针而非贴历史**：换模型派发时子代理从空窗口启动，父会话只需打包目标文件、关键契约、验收命令、范围边界与停手条件，并要求子代理回传真实文件、Diff 和命令输出。
+- **`SessionStart`（`agent-context.mjs`）**：只在 `startup | resume | clear | compact | fork` 注入一次完全相同的静态策略，不污染规则文件、不每轮重复耗 Token，`--uninstall` 一键摘除。
+- **`PreToolUse`（`agent-guard.mjs`，Claude Code）**：在真正发出子代理请求前，硬拦截禁用模型/档位、通用调用缺参、信息不全的 `worker` 和满仓盲扫的 `reviewer`。
+- **只读沙盒（Codex）**：`scout`、`reviewer`、`reviewer-logic` 自动写入 `sandbox_mode = "read-only"`。
 
-### 2. 任务派发决策：什么时候该拆，什么时候别拆
-
-不是所有任务都适合派子代理——小任务强行拆开只会白付冷启动 prefill。下面这张图给出默认判断路径：
-
-```mermaid
-flowchart LR
-    T["待拆分子任务"] --> Q{"强耦合或短任务?"}
-    Q --> |"是"| Main["主会话直接推进"]
-    Q --> |"否"| K{"需要同模型 + 全量历史?"}
-    K --> |"是 (Claude)"| Fork["subagent_type: fork"]
-    K --> |"否"| Kind{"任务类型"}
-    Kind --> |"海量只读侦察 / 日志扫描"| Scout["scout (只读)"]
-    Kind --> |"写集互斥的实现与单测"| Worker["worker (目标文件 + 验收)"]
-    Kind --> |"契约 / 逻辑 / 安全定向审查"| Rev["reviewer / reviewer-logic<br/>(只读)"]
-    Kind --> |"技术文档 / 报告"| Writer["writer"]
-```
-
-- **留在主会话**：单文件小改、强耦合排障，或主会话本身已经跑在快模型档位上时，直接做通常更快也更省。
-- **用 `fork`（Claude Code）**：不需要换模型，只想后台并行推进且保留完整历史与前缀缓存。
-- **派专用角色**：只有在**隔离海量噪音**、**多模块无冲突并行改码**或**强模型独立终审**能盖过冷启动成本时，才触发跨模型子代理。
+派发决策树、冷启动权衡与上下文传递原理见设计文档：[docs/DESIGN.zh-CN.md](docs/DESIGN.zh-CN.md) | [docs/DESIGN.md](docs/DESIGN.md)。
 
 ## 环境要求
 

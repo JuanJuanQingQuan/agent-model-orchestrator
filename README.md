@@ -6,11 +6,9 @@ Zero-runtime-dependency **Node.js + TypeScript** installer for **Claude Code** a
 
 Companion to [dsh-model-orchestrator](https://github.com/JuanJuanQingQuan/dsh-model-orchestrator) (which provides runtime same-trajectory switching for DeepSeek Harness).
 
-## How It Works
+## Hook & Execution Flow
 
-### 1. Non-Invasive Hook & Role Architecture
-
-Unlike rule-template scripts that rewrite your `CLAUDE.md` or `AGENTS.md`, `agent-model-orchestrator` separates **policy injection**, **hard guardrails**, and **role execution** using each CLI's native hooks and subagent files:
+Instead of rewriting `CLAUDE.md` or `AGENTS.md`, `agent-model-orchestrator` wires static policy injection, hard dispatch guardrails, and role files through each CLI's native hooks:
 
 ```mermaid
 flowchart TB
@@ -29,31 +27,11 @@ flowchart TB
     R --> M
 ```
 
-- **Static `SessionStart` injection**: Emits the exact same `additionalContext` on `startup`, `resume`, `clear`, `compact`, and `fork` — zero per-turn token waste, prefix-cache friendly, and completely removable on `--uninstall`.
-- **Deterministic `PreToolUse` gate (Claude Code)**: Blocks banned models/pairs, missing explicit `model`/`effort` on generic calls, under-specified `worker` briefs, and blind full-repo `reviewer` scans before tokens are spent.
-- **OS-level read-only boundary (Codex)**: `scout`, `reviewer`, and `reviewer-logic` emit `sandbox_mode = "read-only"` directly in TOML.
-- **Pointer-first handoffs**: Model-switched subagents start with a fresh window, so the parent sends target paths/diffs and a 5-item brief instead of dumping chat history, and requires real files/diffs/command output back.
+- **`SessionStart` (`agent-context.mjs`)**: Runs once on `startup | resume | clear | compact | fork` with static text — zero per-turn token waste and cleanly removed on `--uninstall`.
+- **`PreToolUse` (`agent-guard.mjs`, Claude Code)**: Blocks banned models/pairs, implicit generic calls, under-specified `worker` briefs, and blind full-repo `reviewer` scans before tokens are spent.
+- **Read-only sandbox (Codex)**: `scout`, `reviewer`, and `reviewer-logic` automatically emit `sandbox_mode = "read-only"`.
 
-### 2. When to Dispatch (and When Not To)
-
-Splitting every tiny task across subagents burns cold-start prefill without real gain. Use this decision path to decide whether work stays inline or gets delegated:
-
-```mermaid
-flowchart LR
-    T["Incoming Subtask"] --> Q{"Coupled or short?"}
-    Q --> |"Yes"| Main["Keep in Main Session"]
-    Q --> |"No"| K{"Need same model<br/>+ full history?"}
-    K --> |"Yes (Claude)"| Fork["subagent_type: fork"]
-    K --> |"No"| Kind{"Work type"}
-    Kind --> |"High-volume read-only scan"| Scout["scout (read-only)"]
-    Kind --> |"Disjoint edits + tests"| Worker["worker (file + verify)"]
-    Kind --> |"Contracts / logic / security diff"| Rev["reviewer / reviewer-logic<br/>(read-only)"]
-    Kind --> |"Docs / reports only"| Writer["writer"]
-```
-
-- **Keep it inline** for single-file tweaks, tightly coupled debugging, or tasks where the main session already runs on a fast executor-tier model.
-- **Use `fork`** (Claude Code) when you want background/parallel execution on the *same* model while inheriting the full conversation and prompt cache.
-- **Pick a specialized role** only when isolation, parallelism across disjoint write sets, or an independent strong-model review pays for the cold start.
+For the dispatch decision tree, cold-start trade-offs, and context-passing rationale, see [docs/DESIGN.md](docs/DESIGN.md) | [docs/DESIGN.zh-CN.md](docs/DESIGN.zh-CN.md).
 
 ## Requirements
 

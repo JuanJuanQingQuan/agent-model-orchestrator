@@ -15,6 +15,7 @@
   "files": [
     "dist",
     "rules",
+    "docs/**/*.md",
     "AGENT_INSTALL.md",
     "README.md",
     "README.zh-CN.md"
