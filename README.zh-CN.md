@@ -26,7 +26,12 @@
   - 派 `worker` 必须携带目标文件指针与验收/测试关键词；
   - 派 `reviewer` / `reviewer-logic` 必须携带精确文件或 `diff` 指针，挡住满仓盲扫；
   - 幂等写入 `~/.claude/settings.json` 并自动备份，异常输入 fail-open，绝不影响用户已有 hook。
-- **可选规则片段**：[rules/snippet.md](rules/snippet.md)（不会擅自覆盖你原有的 `CLAUDE.md` 或 `AGENTS.md`）。
+- **无侵入 `SessionStart` 上下文注入 hook（`hooks/agent-context.mjs`）**：
+  - 同时支持 Claude Code（`settings.json`）与 Codex（`hooks.json`），在 `startup | resume | clear | compact | fork` 注入静态 `hookSpecificOutput.additionalContext`，完全不改 `CLAUDE.md` / `AGENTS.md`；
+  - 若你已在自己的规则文件里维护了同等策略，传入 `--no-context-hook` 即可避免双份注入；
+  - Codex 侧绝不伪造 `[hooks.state] trusted_hash`，安装后在 Codex 内确认一次信任即可。
+- **Codex 只读角色自动加沙盒**：`scout`、`reviewer`、`reviewer-logic` 自动写入 `sandbox_mode = "read-only"`。
+- **可选规则片段**：[rules/snippet.md](rules/snippet.md)（仅作手工参考，绝不自动写入）。
 
 ## 让 Agent 自主安装与适配
 

@@ -39,7 +39,8 @@ Options:
   --ban-pair <model:effort>       Disallow a model:effort pair in agent-guard (repeatable)
   --min-worker-chars <n>          Minimum worker prompt length (default: 60)
   --allow-implicit-generic        Allow unnamed Agent calls without model/effort
-  --no-hook                       Skip installing Claude Code PreToolUse hook
+  --no-hook                       Skip installing Claude Code PreToolUse guard hook
+  --no-context-hook               Skip installing SessionStart policy-injection hook
   --dry-run                       Preview actions without writing files
   --uninstall                     Remove installed files and hook entry
   -h, --help                      Show this help message`);
@@ -66,6 +67,7 @@ function parseCliArgs(argv: string[]): InstallOptions | "help" {
       "min-worker-chars": { type: "string", default: "60" },
       "allow-implicit-generic": { type: "boolean", default: false },
       "no-hook": { type: "boolean", default: false },
+      "no-context-hook": { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       uninstall: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
@@ -105,6 +107,7 @@ function parseCliArgs(argv: string[]): InstallOptions | "help" {
     minWorkerChars,
     allowImplicitGeneric: values["allow-implicit-generic"],
     noHook: values["no-hook"],
+    noContextHook: values["no-context-hook"],
     dryRun: values["dry-run"],
     uninstall: values.uninstall,
   };
@@ -141,8 +144,9 @@ function main(): void {
     installCodex(parsed);
   }
 
-  console.log("\nOptional rule snippet (append to your CLAUDE.md / AGENTS.md manually if desired):");
-  console.log(`  See ${SNIPPET_PATH}`);
+  console.log(
+    `\nNote: CLAUDE.md / AGENTS.md are never modified. ${parsed.noContextHook ? `Optional rule snippet: ${SNIPPET_PATH}` : "Static policy is injected non-invasively via SessionStart hook."}`,
+  );
 }
 
 try {

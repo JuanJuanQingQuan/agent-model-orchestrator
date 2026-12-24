@@ -8,6 +8,7 @@ import {
   parseModelEffort,
   renderClaudeAgent,
   renderCodexAgent,
+  type ModelEffort,
   type RoleName,
 } from "./roles.js";
 
@@ -25,6 +26,7 @@ export interface InstallOptions {
   minWorkerChars: number;
   allowImplicitGeneric: boolean;
   noHook: boolean;
+  noContextHook: boolean;
   dryRun: boolean;
   uninstall: boolean;
 }
@@ -42,9 +44,10 @@ interface HookMatcherEntry {
   [key: string]: unknown;
 }
 
-interface ClaudeSettings {
+interface HooksConfigFile {
   hooks?: {
     PreToolUse?: HookMatcherEntry[];
+    SessionStart?: HookMatcherEntry[];
     [key: string]: unknown;
   };
   [key: string]: unknown;
@@ -52,6 +55,7 @@ interface ClaudeSettings {
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const GUARD_SRC_PATH = path.join(THIS_DIR, "agent-guard.js");
+export const CONTEXT_SRC_PATH = path.join(THIS_DIR, "session-context.js");
 export const SNIPPET_PATH = path.resolve(THIS_DIR, "..", "rules", "snippet.md");
 
 export function expandHome(inputPath: string): string {
@@ -103,23 +107,106 @@ function removeFile(filePath: string, dryRun: boolean): void {
   console.log(`removed ${filePath}`);
 }
 
-function readSettings(settingsPath: string): ClaudeSettings {
-  if (!fs.existsSync(settingsPath)) {
+function readJsonObject(filePath: string): HooksConfigFile {
+  if (!fs.existsSync(filePath)) {
     return {};
   }
-  const parsed: unknown = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+  const parsed: unknown = JSON.parse(fs.readFileSync(filePath, "utf8"));
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(`Expected JSON object in ${settingsPath}`);
+    throw new Error(`Expected JSON object in ${filePath}`);
   }
-  return parsed as ClaudeSettings;
+  return parsed as HooksConfigFile;
 }
 
-function matchesHookEntry(entry: HookMatcherEntry, hookCmd: string): boolean {
-  return (
-    entry.matcher === "Agent" &&
-    Array.isArray(entry.hooks) &&
-    entry.hooks.some((h) => h.command === hookCmd)
-  );
+function matchesCommandEntry(
+  entry: HookMatcherEntry,
+  hookCmd: string,
+  matcher?: string,
+): boolean {
+  if (matcher !== undefined && entry.matcher !== matcher) {
+    return false;
+  }
+  return Array.isArray(entry.hooks) && entry.hooks.some((h) => h.command === hookCmd);
+}
+
+function registerHookEntry(
+  configPath: string,
+  eventName: "PreToolUse" | "SessionStart",
+  hookCmd: string,
+  dryRun: boolean,
+  matcher?: string,
+): void {
+  const data = readJsonObject(configPath);
+  const hooks = data.hooks ?? {};
+  const list = Array.isArray(hooks[eventName]) ? hooks[eventName]! : [];
+
+  if (list.some((entry) => matchesCommandEntry(entry, hookCmd, matcher))) {
+    console.log(`${eventName} hook already registered in ${configPath}`);
+    return;
+  }
+
+  const newEntry: HookMatcherEntry = {
+    ...(matcher !== undefined ? { matcher } : {}),
+    hooks: [{ type: "command", command: hookCmd, timeout: 5 }],
+  };
+  list.push(newEntry);
+  hooks[eventName] = list;
+  data.hooks = hooks;
+
+  backupFile(configPath, dryRun);
+  writeText(configPath, `${JSON.stringify(data, null, 2)}\n`, dryRun);
+}
+
+function unregisterHookEntry(
+  configPath: string,
+  eventName: "PreToolUse" | "SessionStart",
+  hookCmd: string,
+  dryRun: boolean,
+  matcher?: string,
+): void {
+  if (!fs.existsSync(configPath)) {
+    return;
+  }
+  const data = readJsonObject(configPath);
+  const list = data.hooks?.[eventName];
+  if (!Array.isArray(list)) {
+    return;
+  }
+  const nextList = list.filter((entry) => !matchesCommandEntry(entry, hookCmd, matcher));
+  if (nextList.length !== list.length && data.hooks) {
+    data.hooks[eventName] = nextList;
+    backupFile(configPath, dryRun);
+    writeText(configPath, `${JSON.stringify(data, null, 2)}\n`, dryRun);
+  }
+}
+
+function buildContextConfig(
+  runtime: "claude" | "codex",
+  resolvedRoles: Record<RoleName, ModelEffort>,
+  options: InstallOptions,
+): Record<string, unknown> {
+  const rolesSummary: Record<string, unknown> = {};
+  for (const role of ROLE_NAMES) {
+    const meta = ROLES[role];
+    rolesSummary[role] = {
+      model: resolvedRoles[role].model,
+      effort: resolvedRoles[role].effort,
+      readOnly: meta.disallowedTools !== null,
+      purpose: meta.description,
+    };
+  }
+  const cfg: Record<string, unknown> = {
+    runtime,
+    roles: rolesSummary,
+  };
+  if (runtime === "claude") {
+    cfg.bannedModels = options.banModel;
+    cfg.bannedPairs = options.banPair;
+  }
+  if (options.language) {
+    cfg.language = options.language;
+  }
+  return cfg;
 }
 
 export function installClaude(options: InstallOptions): void {
@@ -129,51 +216,41 @@ export function installClaude(options: InstallOptions): void {
   const settingsPath = path.join(claudeHome, "settings.json");
   const guardDst = path.join(hooksDir, "agent-guard.mjs");
   const guardCfgDst = path.join(hooksDir, "agent-guard.config.json");
+  const contextDst = path.join(hooksDir, "agent-context.mjs");
+  const contextCfgDst = path.join(hooksDir, "agent-context.config.json");
 
+  const resolvedRoles = {} as Record<RoleName, ModelEffort>;
   for (const role of ROLE_NAMES) {
     const spec = options.roles[role];
-    const { model, effort } = spec
-      ? parseModelEffort(spec, role)
-      : ROLES[role].defaultClaude;
-    const content = renderClaudeAgent(role, model, effort, options.language);
+    const pair = spec ? parseModelEffort(spec, role) : ROLES[role].defaultClaude;
+    resolvedRoles[role] = pair;
+    const content = renderClaudeAgent(role, pair.model, pair.effort, options.language);
     writeText(path.join(agentsDir, `${role}.md`), content, options.dryRun);
   }
 
-  if (options.noHook) {
-    return;
+  if (!options.noHook) {
+    const guardSrc = fs.readFileSync(GUARD_SRC_PATH, "utf8");
+    writeText(guardDst, guardSrc, options.dryRun, true);
+
+    const guardCfg = {
+      custom_agents: [...ROLE_NAMES],
+      banned_models: options.banModel,
+      banned_model_efforts: options.banPair,
+      min_worker_prompt_chars: options.minWorkerChars,
+      require_explicit_on_generic: !options.allowImplicitGeneric,
+    };
+    writeText(guardCfgDst, `${JSON.stringify(guardCfg, null, 2)}\n`, options.dryRun);
+
+    registerHookEntry(settingsPath, "PreToolUse", formatHookCommand(guardDst), options.dryRun, "Agent");
   }
 
-  const guardSrc = fs.readFileSync(GUARD_SRC_PATH, "utf8");
-  writeText(guardDst, guardSrc, options.dryRun, true);
-
-  const guardCfg = {
-    custom_agents: [...ROLE_NAMES],
-    banned_models: options.banModel,
-    banned_model_efforts: options.banPair,
-    min_worker_prompt_chars: options.minWorkerChars,
-    require_explicit_on_generic: !options.allowImplicitGeneric,
-  };
-  writeText(guardCfgDst, `${JSON.stringify(guardCfg, null, 2)}\n`, options.dryRun);
-
-  const hookCmd = formatHookCommand(guardDst);
-  const data = readSettings(settingsPath);
-  const hooks = data.hooks ?? {};
-  const pre = Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : [];
-
-  if (pre.some((entry) => matchesHookEntry(entry, hookCmd))) {
-    console.log(`hook already registered in ${settingsPath}`);
-    return;
+  if (!options.noContextHook) {
+    const contextSrc = fs.readFileSync(CONTEXT_SRC_PATH, "utf8");
+    writeText(contextDst, contextSrc, options.dryRun, true);
+    const contextCfg = buildContextConfig("claude", resolvedRoles, options);
+    writeText(contextCfgDst, `${JSON.stringify(contextCfg, null, 2)}\n`, options.dryRun);
+    registerHookEntry(settingsPath, "SessionStart", formatHookCommand(contextDst), options.dryRun);
   }
-
-  pre.push({
-    matcher: "Agent",
-    hooks: [{ type: "command", command: hookCmd, timeout: 5 }],
-  });
-  hooks.PreToolUse = pre;
-  data.hooks = hooks;
-
-  backupFile(settingsPath, options.dryRun);
-  writeText(settingsPath, `${JSON.stringify(data, null, 2)}\n`, options.dryRun);
 }
 
 export function uninstallClaude(dryRun: boolean, rawClaudeHome: string): void {
@@ -182,58 +259,75 @@ export function uninstallClaude(dryRun: boolean, rawClaudeHome: string): void {
   const hooksDir = path.join(claudeHome, "hooks");
   const settingsPath = path.join(claudeHome, "settings.json");
   const guardDst = path.join(hooksDir, "agent-guard.mjs");
-  const hookCmd = formatHookCommand(guardDst);
+  const contextDst = path.join(hooksDir, "agent-context.mjs");
 
   for (const role of ROLE_NAMES) {
     removeFile(path.join(agentsDir, `${role}.md`), dryRun);
   }
   removeFile(guardDst, dryRun);
   removeFile(path.join(hooksDir, "agent-guard.config.json"), dryRun);
+  removeFile(contextDst, dryRun);
+  removeFile(path.join(hooksDir, "agent-context.config.json"), dryRun);
 
-  if (!fs.existsSync(settingsPath)) {
-    return;
-  }
-  const data = readSettings(settingsPath);
-  const pre = data.hooks?.PreToolUse;
-  if (!Array.isArray(pre)) {
-    return;
-  }
-  const nextPre = pre.filter((entry) => !matchesHookEntry(entry, hookCmd));
-  if (nextPre.length !== pre.length && data.hooks) {
-    data.hooks.PreToolUse = nextPre;
-    backupFile(settingsPath, dryRun);
-    writeText(settingsPath, `${JSON.stringify(data, null, 2)}\n`, dryRun);
-  }
+  unregisterHookEntry(settingsPath, "PreToolUse", formatHookCommand(guardDst), dryRun, "Agent");
+  unregisterHookEntry(settingsPath, "SessionStart", formatHookCommand(contextDst), dryRun);
 }
 
 export function installCodex(options: InstallOptions): void {
   const codexHome = expandHome(options.codexHome);
   const agentsDir = path.join(codexHome, "agents");
+  const hooksDir = path.join(codexHome, "hooks");
+  const hooksJsonPath = path.join(codexHome, "hooks.json");
+  const contextDst = path.join(hooksDir, "agent-context.mjs");
+  const contextCfgDst = path.join(hooksDir, "agent-context.config.json");
 
+  const resolvedRoles = {} as Record<RoleName, ModelEffort>;
   for (const role of ROLE_NAMES) {
     const spec = options.roles[role];
-    let model: string;
-    let effort: string;
+    let pair: ModelEffort;
     if (spec) {
-      ({ model, effort } = parseModelEffort(spec, role));
+      pair = parseModelEffort(spec, role);
     } else {
       if (!options.defaultCodexModel) {
         throw new Error(
           `Codex target requires --${role} <model>:<effort> or --default-codex-model <model>.`,
         );
       }
-      model = options.defaultCodexModel;
-      effort = ROLES[role].defaultCodexEffort;
+      pair = {
+        model: options.defaultCodexModel,
+        effort: ROLES[role].defaultCodexEffort,
+      };
     }
-    const content = renderCodexAgent(role, model, effort, options.language);
+    resolvedRoles[role] = pair;
+    const content = renderCodexAgent(role, pair.model, pair.effort, options.language);
     writeText(path.join(agentsDir, `${role}.toml`), content, options.dryRun);
+  }
+
+  if (!options.noContextHook) {
+    const contextSrc = fs.readFileSync(CONTEXT_SRC_PATH, "utf8");
+    writeText(contextDst, contextSrc, options.dryRun, true);
+    const contextCfg = buildContextConfig("codex", resolvedRoles, options);
+    writeText(contextCfgDst, `${JSON.stringify(contextCfg, null, 2)}\n`, options.dryRun);
+    registerHookEntry(hooksJsonPath, "SessionStart", formatHookCommand(contextDst), options.dryRun);
+    if (!options.dryRun) {
+      console.log(
+        "note: Codex tracks hook trust via [hooks.state] trusted_hash in config.toml. Approve the new SessionStart hook once inside Codex (this installer never fabricates trust hashes).",
+      );
+    }
   }
 }
 
 export function uninstallCodex(dryRun: boolean, rawCodexHome: string): void {
   const codexHome = expandHome(rawCodexHome);
   const agentsDir = path.join(codexHome, "agents");
+  const hooksDir = path.join(codexHome, "hooks");
+  const hooksJsonPath = path.join(codexHome, "hooks.json");
+  const contextDst = path.join(hooksDir, "agent-context.mjs");
+
   for (const role of ROLE_NAMES) {
     removeFile(path.join(agentsDir, `${role}.toml`), dryRun);
   }
+  removeFile(contextDst, dryRun);
+  removeFile(path.join(hooksDir, "agent-context.config.json"), dryRun);
+  unregisterHookEntry(hooksJsonPath, "SessionStart", formatHookCommand(contextDst), dryRun);
 }

@@ -142,14 +142,15 @@ export function renderCodexAgent(
   if (instr.includes('"""')) {
     throw new Error(`Role "${role}" instructions contain reserved TOML delimiter """.`);
   }
-  return [
+  const lines = [
     `name = "${escapeTomlBasicString(role)}"`,
     `description = "${escapeTomlBasicString(meta.description)}"`,
     `model = "${escapeTomlBasicString(model)}"`,
     `model_reasoning_effort = "${escapeTomlBasicString(effort)}"`,
-    'developer_instructions = """',
-    instr,
-    '"""',
-    "",
-  ].join("\n");
+  ];
+  if (meta.disallowedTools) {
+    lines.push('sandbox_mode = "read-only"');
+  }
+  lines.push('developer_instructions = """', instr, '"""', "");
+  return lines.join("\n");
 }

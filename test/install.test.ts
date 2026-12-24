@@ -79,17 +79,30 @@ describe("agent-model-orchestrator", () => {
       runCli(installArgs);
 
       const data = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as {
-        hooks: { PreToolUse: Array<{ matcher: string; hooks: Array<{ command: string }> }> };
+        hooks: {
+          PreToolUse: Array<{ matcher: string; hooks: Array<{ command: string }> }>;
+          SessionStart: Array<{ hooks: Array<{ command: string }> }>;
+        };
       };
       const pre = data.hooks.PreToolUse;
       assert.equal(pre.length, 2);
       assert.deepEqual(pre[0], existingHook);
       assert.match(pre[1]!.hooks[0]!.command, /^node ".*agent-guard\.mjs"$/);
+      assert.equal(data.hooks.SessionStart.length, 1);
+      assert.match(data.hooks.SessionStart[0]!.hooks[0]!.command, /^node ".*agent-context\.mjs"$/);
       assert.equal(fs.existsSync(path.join(ch, "settings.json.bak-orchestrator")), true);
       assert.match(
         fs.readFileSync(path.join(ch, "agents", "worker.md"), "utf8"),
         /model: fast/,
       );
+
+      const contextHookPath = path.join(ch, "hooks", "agent-context.mjs");
+      const ctxRes1 = runHook(contextHookPath, { hook_event_name: "SessionStart", source: "startup" });
+      const ctxRes2 = runHook(contextHookPath, { hook_event_name: "SessionStart", source: "compact" });
+      assert.equal(ctxRes1?.hookSpecificOutput.hookEventName, "SessionStart");
+      assert.equal(ctxRes1?.hookSpecificOutput.additionalContext, ctxRes2?.hookSpecificOutput.additionalContext);
+      assert.match(ctxRes1?.hookSpecificOutput.additionalContext, /worker.*fast:high/);
+      assert.match(ctxRes1?.hookSpecificOutput.additionalContext, /deprecated-alias/);
 
       const hookPath = path.join(ch, "hooks", "agent-guard.mjs");
 
@@ -189,10 +202,12 @@ describe("agent-model-orchestrator", () => {
       // Uninstall removes only our files and preserves existing user hook
       runCli(["--target", "claude", "--claude-home", ch, "--uninstall"]);
       const after = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as {
-        hooks: { PreToolUse: unknown[] };
+        hooks: { PreToolUse: unknown[]; SessionStart: unknown[] };
       };
       assert.deepEqual(after.hooks.PreToolUse, [existingHook]);
+      assert.deepEqual(after.hooks.SessionStart, []);
       assert.equal(fs.existsSync(hookPath), false);
+      assert.equal(fs.existsSync(contextHookPath), false);
       assert.equal(fs.existsSync(path.join(ch, "agents", "worker.md")), false);
     } finally {
       fs.rmSync(td, { recursive: true, force: true });
@@ -203,7 +218,16 @@ describe("agent-model-orchestrator", () => {
     const td = makeTempDir();
     try {
       const cx = path.join(td, "codex");
-      runCli([
+      fs.mkdirSync(cx, { recursive: true });
+      const hooksJsonPath = path.join(cx, "hooks.json");
+      const existingSessionHook = { hooks: [{ type: "command", command: "echo keep-codex", timeout: 5 }] };
+      fs.writeFileSync(
+        hooksJsonPath,
+        JSON.stringify({ hooks: { SessionStart: [existingSessionHook] } }),
+        "utf8",
+      );
+
+      const codexArgs = [
         "--target", "codex",
         "--codex-home", cx,
         "--scout", "fast-m:medium",
@@ -211,7 +235,10 @@ describe("agent-model-orchestrator", () => {
         "--reviewer", "strong-m:high",
         "--reviewer-logic", "strong-m:high",
         "--writer", "mid-m:high",
-      ]);
+      ];
+      runCli(codexArgs);
+      // Re-run must be idempotent
+      runCli(codexArgs);
 
       const expected: Array<[string, string]> = [
         ["scout", "fast-m"],
@@ -226,13 +253,35 @@ describe("agent-model-orchestrator", () => {
         assert.match(raw, new RegExp(`^name = "${role}"$`, "m"));
         assert.match(raw, new RegExp(`^model = "${model}"$`, "m"));
         assert.match(raw, /^model_reasoning_effort = "(medium|high)"$/m);
+        if (role === "scout" || role === "reviewer" || role === "reviewer-logic") {
+          assert.match(raw, /^sandbox_mode = "read-only"$/m);
+        } else {
+          assert.doesNotMatch(raw, /^sandbox_mode = /m);
+        }
         assert.match(raw, /developer_instructions = """\n[\s\S]+\n"""\n$/);
       }
+
+      const cxHooks = JSON.parse(fs.readFileSync(hooksJsonPath, "utf8")) as {
+        hooks: { SessionStart: Array<{ hooks: Array<{ command: string }> }> };
+      };
+      assert.equal(cxHooks.hooks.SessionStart.length, 2);
+      assert.deepEqual(cxHooks.hooks.SessionStart[0], existingSessionHook);
+      const cxContextRes = runHook(path.join(cx, "hooks", "agent-context.mjs"), {
+        hook_event_name: "SessionStart",
+      });
+      assert.equal(cxContextRes?.hookSpecificOutput.hookEventName, "SessionStart");
+      assert.match(cxContextRes?.hookSpecificOutput.additionalContext, /spawn_agent/);
+      assert.match(cxContextRes?.hookSpecificOutput.additionalContext, /send_input/);
 
       runCli(["--target", "codex", "--codex-home", cx, "--uninstall"]);
       for (const [role] of expected) {
         assert.equal(fs.existsSync(path.join(cx, "agents", `${role}.toml`)), false);
       }
+      assert.equal(fs.existsSync(path.join(cx, "hooks", "agent-context.mjs")), false);
+      const cxAfter = JSON.parse(fs.readFileSync(hooksJsonPath, "utf8")) as {
+        hooks: { SessionStart: unknown[] };
+      };
+      assert.deepEqual(cxAfter.hooks.SessionStart, [existingSessionHook]);
     } finally {
       fs.rmSync(td, { recursive: true, force: true });
     }

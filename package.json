@@ -23,7 +23,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc && node -e \"import('node:fs').then(fs => { fs.chmodSync('dist/cli.js', 0o755); fs.chmodSync('dist/agent-guard.js', 0o755); })\"",
+    "build": "tsc && node -e \"import('node:fs').then(fs => { for (const f of ['dist/cli.js', 'dist/agent-guard.js', 'dist/session-context.js']) fs.chmodSync(f, 0o755); })\"",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "npm run build && tsc -p tsconfig.test.json && node --test dist-test/test/install.test.js",
     "prepare": "npm run build"

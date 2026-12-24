@@ -26,7 +26,12 @@ Companion to [dsh-model-orchestrator](https://github.com/JuanJuanQingQuan/dsh-mo
   - Requires `worker` prompts to include target file pointers and verification hints;
   - Requires `reviewer` / `reviewer-logic` prompts to include exact file or `diff` pointers (no blind full-repo scans);
   - Fails open on malformed input and preserves existing user hooks on install/uninstall.
-- **Optional rule snippet**: [rules/snippet.md](rules/snippet.md) (never overwrites your existing `CLAUDE.md` or `AGENTS.md`).
+- **Non-invasive `SessionStart` context hook (`hooks/agent-context.mjs`)**:
+  - Emits static `hookSpecificOutput.additionalContext` on `startup | resume | clear | compact | fork` for both Claude Code (`settings.json`) and Codex (`hooks.json`) without modifying `CLAUDE.md` or `AGENTS.md`;
+  - Pass `--no-context-hook` if you already maintain custom orchestration rules in your own instruction file;
+  - On Codex, the installer never fabricates `[hooks.state] trusted_hash` — approve the new hook once inside Codex.
+- **Read-only sandboxing on Codex**: `scout`, `reviewer`, and `reviewer-logic` automatically emit `sandbox_mode = "read-only"`.
+- **Optional rule snippet**: [rules/snippet.md](rules/snippet.md) (manual reference only; never auto-applied).
 
 ## Let Your Agent Install It
 
