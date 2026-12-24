@@ -6,6 +6,38 @@ Zero-runtime-dependency **Node.js + TypeScript** installer for **Claude Code** a
 
 Companion to [dsh-model-orchestrator](https://github.com/JuanJuanQingQuan/dsh-model-orchestrator) (which provides runtime same-trajectory switching for DeepSeek Harness).
 
+## How It Works
+
+```mermaid
+flowchart TB
+    U["User Prompt"] --> SS["SessionStart Hook<br/>agent-context.mjs"]
+    SS -. "static additionalContext<br/>(CLAUDE.md / AGENTS.md untouched)" .-> M["Main Session<br/>(Coupled / Short Tasks Inline)"]
+
+    M --> |"Claude Code: Agent"| G["PreToolUse Hook<br/>agent-guard.mjs"]
+    G --> |"deny: banned / missing args / blind scan"| M
+    G --> |"allow"| CR["~/.claude/agents/*.md<br/>(scout, worker, reviewer,<br/>reviewer-logic, writer)"]
+
+    M --> |"Codex: spawn_agent"| XR["~/.codex/agents/*.toml<br/>(read-only sandbox on<br/>scout / reviewer / reviewer-logic)"]
+
+    M -. "same-model full history" .-> F["fork (Claude Code)"]
+    CR --> |"5-item brief + file:line / diff pointers"| R["Verified Evidence<br/>(Files, Diffs, Command Output)"]
+    XR --> |"5-item brief + file:line / diff pointers"| R
+    R --> M
+```
+
+```mermaid
+flowchart LR
+    T["Incoming Subtask"] --> Q{"Coupled or short?"}
+    Q --> |"Yes"| Main["Keep in Main Session"]
+    Q --> |"No"| K{"Need same model<br/>+ full history?"}
+    K --> |"Yes (Claude)"| Fork["subagent_type: fork"]
+    K --> |"No"| Kind{"Work type"}
+    Kind --> |"High-volume read-only scan"| Scout["scout (read-only)"]
+    Kind --> |"Disjoint edits + tests"| Worker["worker (file + verify)"]
+    Kind --> |"Contracts / logic / security diff"| Rev["reviewer / reviewer-logic<br/>(read-only)"]
+    Kind --> |"Docs / reports only"| Writer["writer"]
+```
+
 ## Requirements
 
 - Node.js `>= 20`

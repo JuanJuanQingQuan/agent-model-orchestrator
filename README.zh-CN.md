@@ -6,6 +6,38 @@
 
 配套仓库：[dsh-model-orchestrator](https://github.com/JuanJuanQingQuan/dsh-model-orchestrator)（用于 DeepSeek Harness 的同轨迹运行时切换插件）。
 
+## 工作原理
+
+```mermaid
+flowchart TB
+    U["用户提问"] --> SS["SessionStart Hook<br/>agent-context.mjs"]
+    SS -. "静态 additionalContext<br/>(不改 CLAUDE.md / AGENTS.md)" .-> M["主会话<br/>(短链路 / 强耦合直接完成)"]
+
+    M --> |"Claude Code: Agent"| G["PreToolUse Hook<br/>agent-guard.mjs"]
+    G --> |"拦截: 禁用模型/缺参数/满仓盲扫"| M
+    G --> |"放行"| CR["~/.claude/agents/*.md<br/>(scout, worker, reviewer,<br/>reviewer-logic, writer)"]
+
+    M --> |"Codex: spawn_agent"| XR["~/.codex/agents/*.toml<br/>(scout / reviewer / reviewer-logic<br/>自动加只读沙盒)"]
+
+    M -. "同模型继承全量上下文与缓存" .-> F["fork (Claude Code)"]
+    CR --> |"5 要素短打包 + 路径/Diff 指针"| R["真实证据回传<br/>(文件、Diff、命令输出)"]
+    XR --> |"5 要素短打包 + 路径/Diff 指针"| R
+    R --> M
+```
+
+```mermaid
+flowchart LR
+    T["待拆分子任务"] --> Q{"强耦合或短任务?"}
+    Q --> |"是"| Main["主会话直接推进"]
+    Q --> |"否"| K{"需要同模型 + 全量历史?"}
+    K --> |"是 (Claude)"| Fork["subagent_type: fork"]
+    K --> |"否"| Kind{"任务类型"}
+    Kind --> |"海量只读侦察 / 日志扫描"| Scout["scout (只读)"]
+    Kind --> |"写集互斥的实现与单测"| Worker["worker (目标文件 + 验收)"]
+    Kind --> |"契约 / 逻辑 / 安全定向审查"| Rev["reviewer / reviewer-logic<br/>(只读)"]
+    Kind --> |"技术文档 / 报告"| Writer["writer"]
+```
+
 ## 环境要求
 
 - Node.js `>= 20`
