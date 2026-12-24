@@ -1,6 +1,8 @@
 .DS_Store
-__pycache__/
-*.pyc
+node_modules/
+dist/
+dist-test/
+package-lock.json
 *.log
 *.jsonl
 .env*

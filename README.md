@@ -2,9 +2,14 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Zero-dependency installer for **Claude Code** and **Codex** multi-model subagent orchestration. Specify your own models and effort tiers at install time to generate all 5 role definitions (`scout`, `worker`, `reviewer`, `reviewer-logic`, `writer`) and, for Claude Code, install and register a deterministic `PreToolUse` guard hook (`agent-guard.py`).
+Zero-runtime-dependency **Node.js + TypeScript** installer for **Claude Code** and **Codex** multi-model subagent orchestration. Specify your own models and effort tiers at install time to generate all 5 role definitions (`scout`, `worker`, `reviewer`, `reviewer-logic`, `writer`) and, for Claude Code, install and register a deterministic `PreToolUse` guard hook (`agent-guard.mjs`).
 
 Companion to [dsh-model-orchestrator](https://github.com/JuanJuanQingQuan/dsh-model-orchestrator) (which provides runtime same-trajectory switching for DeepSeek Harness).
+
+## Requirements
+
+- Node.js `>= 20`
+- Zero runtime npm dependencies (`typescript` and `@types/node` are dev-only)
 
 ## What Gets Installed
 
@@ -14,7 +19,8 @@ Companion to [dsh-model-orchestrator](https://github.com/JuanJuanQingQuan/dsh-mo
   - `reviewer` — read-only cross-file contract, config fallback, and persistence compatibility review
   - `reviewer-logic` — read-only logic, concurrency, error-handling, security, and `/tmp` repro review
   - `writer` — technical reports and docs (never edits business source code)
-- **Claude Code `PreToolUse` hook (`hooks/agent-guard.py`)**:
+- **Claude Code `PreToolUse` hook (`~/.claude/hooks/agent-guard.mjs`)**:
+  - Compiled as a standalone ESM file (no `package.json` required under `~/.claude/hooks/`);
   - Blocks optional banned models / `model:effort` pairs configured via `--ban-model` / `--ban-pair`;
   - Requires explicit `model` and `effort` on generic / unnamed `Agent` calls (skips custom agents and `fork`);
   - Requires `worker` prompts to include target file pointers and verification hints;
@@ -24,10 +30,15 @@ Companion to [dsh-model-orchestrator](https://github.com/JuanJuanQingQuan/dsh-mo
 
 ## Quick Start
 
+```bash
+npm install
+npm run build
+```
+
 ### Claude Code
 
 ```bash
-python3 install.py --target claude \
+node dist/cli.js --target claude \
   --scout haiku:medium \
   --worker haiku:high \
   --reviewer opus:high \
@@ -40,7 +51,7 @@ python3 install.py --target claude \
 ### Codex
 
 ```bash
-python3 install.py --target codex \
+node dist/cli.js --target codex \
   --scout <fast-model>:medium \
   --worker <fast-model>:high \
   --reviewer <strong-model>:high \
@@ -53,15 +64,16 @@ Or use `--default-codex-model <model>` for any role you don't override individua
 ### Both Targets, Preview, and Uninstall
 
 ```bash
-python3 install.py --target all --default-codex-model <model> --dry-run
-python3 install.py --target claude --uninstall
-python3 install.py --target codex --uninstall
+node dist/cli.js --target all --default-codex-model <model> --dry-run
+node dist/cli.js --target claude --uninstall
+node dist/cli.js --target codex --uninstall
 ```
 
-## Tests
+## Development & Tests
 
 ```bash
-python3 -m unittest -v tests/test_install.py
+npm run typecheck
+npm test
 ```
 
 ## License

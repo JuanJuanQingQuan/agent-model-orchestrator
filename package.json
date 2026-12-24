@@ -1,0 +1,35 @@
+{
+  "name": "agent-model-orchestrator",
+  "version": "0.1.0",
+  "description": "Zero-dependency TypeScript installer for Claude Code and Codex multi-model subagent roles and PreToolUse guard hooks.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JuanJuanQingQuan/agent-model-orchestrator.git"
+  },
+  "homepage": "https://github.com/JuanJuanQingQuan/agent-model-orchestrator#readme",
+  "bin": {
+    "agent-model-orchestrator": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "rules",
+    "README.md",
+    "README.zh-CN.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc && node -e \"import('node:fs').then(fs => { fs.chmodSync('dist/cli.js', 0o755); fs.chmodSync('dist/agent-guard.js', 0o755); })\"",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "npm run build && tsc -p tsconfig.test.json && node --test dist-test/test/install.test.js",
+    "prepare": "npm run build"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}

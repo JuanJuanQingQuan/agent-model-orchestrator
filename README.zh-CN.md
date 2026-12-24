@@ -2,9 +2,14 @@
 
 [English](README.md) | 简体中文
 
-面向 **Claude Code** 与 **Codex** 的零依赖多模型子代理一键安装包。安装时直接传入各角色对应的 `<model>:<effort>`，即可生成 5 个专用角色文件，并自动为 Claude Code 安装、挂载确定性的 `PreToolUse` 硬卡口 hook（`agent-guard.py`）。
+面向 **Claude Code** 与 **Codex** 的零运行时依赖 **Node.js + TypeScript** 多模型子代理一键安装包。安装时直接传入各角色对应的 `<model>:<effort>`，即可生成 5 个专用角色文件，并自动为 Claude Code 安装、挂载确定性的 `PreToolUse` 硬卡口 hook（`agent-guard.mjs`）。
 
 配套仓库：[dsh-model-orchestrator](https://github.com/JuanJuanQingQuan/dsh-model-orchestrator)（用于 DeepSeek Harness 的同轨迹运行时切换插件）。
+
+## 环境要求
+
+- Node.js `>= 20`
+- 零运行时 npm 依赖（仅开发与构建期使用 `typescript` 和 `@types/node`）
 
 ## 安装内容
 
@@ -14,7 +19,8 @@
   - `reviewer`：只读审查跨文件契约、配置默认/非法值回退与数据兼容
   - `reviewer-logic`：只读审查逻辑、并发、错误处理与安全边界，可跑定向测试或在 `/tmp` 写最小复现
   - `writer`：技术报告与方案文档撰写（不改业务源码）
-- **Claude Code `PreToolUse` 硬卡口（`hooks/agent-guard.py`）**：
+- **Claude Code `PreToolUse` 硬卡口（`~/.claude/hooks/agent-guard.mjs`）**：
+  - 编译为独立 ESM 单文件（`~/.claude/hooks/` 下无需 `package.json` 即可运行）；
   - 按 `--ban-model` / `--ban-pair` 拦截禁用模型或 `model:effort` 组合；
   - 通用 / 未命名 `Agent` 调用强制显式传入 `model` 和 `effort`（自定义角色与 `fork` 放行）；
   - 派 `worker` 必须携带目标文件指针与验收/测试关键词；
@@ -24,10 +30,15 @@
 
 ## 快速使用
 
+```bash
+npm install
+npm run build
+```
+
 ### 安装到 Claude Code
 
 ```bash
-python3 install.py --target claude \
+node dist/cli.js --target claude \
   --scout haiku:medium \
   --worker haiku:high \
   --reviewer opus:high \
@@ -40,7 +51,7 @@ python3 install.py --target claude \
 ### 安装到 Codex
 
 ```bash
-python3 install.py --target codex \
+node dist/cli.js --target codex \
   --scout <fast-model>:medium \
   --worker <fast-model>:high \
   --reviewer <strong-model>:high \
@@ -53,15 +64,16 @@ python3 install.py --target codex \
 ### 预览与卸载
 
 ```bash
-python3 install.py --target all --default-codex-model <model> --dry-run
-python3 install.py --target claude --uninstall
-python3 install.py --target codex --uninstall
+node dist/cli.js --target all --default-codex-model <model> --dry-run
+node dist/cli.js --target claude --uninstall
+node dist/cli.js --target codex --uninstall
 ```
 
-## 运行测试
+## 开发与测试
 
 ```bash
-python3 -m unittest -v tests/test_install.py
+npm run typecheck
+npm test
 ```
 
 ## 许可证
