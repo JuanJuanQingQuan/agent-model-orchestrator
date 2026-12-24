@@ -28,6 +28,16 @@
   - 幂等写入 `~/.claude/settings.json` 并自动备份，异常输入 fail-open，绝不影响用户已有 hook。
 - **可选规则片段**：[rules/snippet.md](rules/snippet.md)（不会擅自覆盖你原有的 `CLAUDE.md` 或 `AGENTS.md`）。
 
+## 让 Agent 自主安装与适配
+
+把下面这段话直接发给你的 Claude Code 或 Codex 即可：
+
+```text
+阅读 https://github.com/JuanJuanQingQuan/agent-model-orchestrator/blob/main/AGENT_INSTALL.md，先检查我本机的 Claude Code / Codex 配置与可用模型，给出角色映射方案等我确认，再编译、安装并验收，不要覆盖我原有的 hook 或规则。
+```
+
+完整引导见 [AGENT_INSTALL.md](AGENT_INSTALL.md)。
+
 ## 快速使用
 
 ```bash

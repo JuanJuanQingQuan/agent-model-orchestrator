@@ -28,6 +28,16 @@ Companion to [dsh-model-orchestrator](https://github.com/JuanJuanQingQuan/dsh-mo
   - Fails open on malformed input and preserves existing user hooks on install/uninstall.
 - **Optional rule snippet**: [rules/snippet.md](rules/snippet.md) (never overwrites your existing `CLAUDE.md` or `AGENTS.md`).
 
+## Let Your Agent Install It
+
+Paste this prompt into Claude Code or Codex:
+
+```text
+Read https://github.com/JuanJuanQingQuan/agent-model-orchestrator/blob/main/AGENT_INSTALL.md, inspect my local Claude Code / Codex config and available models, propose a role mapping for my confirmation, then build, install, and verify it without overwriting my existing hooks or rules.
+```
+
+See the full playbook in [AGENT_INSTALL.md](AGENT_INSTALL.md).
+
 ## Quick Start
 
 ```bash
