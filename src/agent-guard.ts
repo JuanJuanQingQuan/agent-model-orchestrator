@@ -24,6 +24,7 @@ export interface GuardConfig {
   banned_model_efforts: string[];
   min_worker_prompt_chars: number;
   require_explicit_on_generic: boolean;
+  trace_path: string;
 }
 
 interface HookPayload {
@@ -31,12 +32,16 @@ interface HookPayload {
   tool_input?: unknown;
 }
 
+const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_TRACE_PATH = path.join(SELF_DIR, "agent-guard-trace.jsonl");
+
 const DEFAULT_CONFIG: GuardConfig = {
   custom_agents: ["scout", "worker", "reviewer", "reviewer-logic", "writer"],
   banned_models: [],
   banned_model_efforts: [],
   min_worker_prompt_chars: 60,
   require_explicit_on_generic: true,
+  trace_path: DEFAULT_TRACE_PATH,
 };
 
 const FILE_POINTER_RE =
@@ -80,6 +85,9 @@ function loadConfig(): GuardConfig {
       if (typeof obj.require_explicit_on_generic === "boolean") {
         cfg.require_explicit_on_generic = obj.require_explicit_on_generic;
       }
+      if (typeof obj.trace_path === "string" && obj.trace_path.trim().length > 0) {
+        cfg.trace_path = obj.trace_path.trim();
+      }
     }
   } catch {
     // Keep defaults on malformed config so unrelated work is never blocked.
@@ -87,7 +95,44 @@ function loadConfig(): GuardConfig {
   return cfg;
 }
 
-function deny(reason: string): never {
+function appendGuardTrace(
+  tracePath: string,
+  entry: {
+    subagent_type: string;
+    model: string;
+    effort: string;
+    decision: "allow" | "deny";
+    reason: string | null;
+    prompt_chars: number;
+  },
+): void {
+  try {
+    fs.mkdirSync(path.dirname(tracePath), { recursive: true });
+    const record = {
+      ts: new Date().toISOString(),
+      subagent_type: entry.subagent_type || null,
+      model: entry.model || null,
+      effort: entry.effort || null,
+      decision: entry.decision,
+      reason: entry.reason,
+      prompt_chars: entry.prompt_chars,
+    };
+    fs.appendFileSync(tracePath, `${JSON.stringify(record)}\n`, "utf8");
+  } catch {
+    // Observability must never interrupt or fail a tool call.
+  }
+}
+
+function deny(
+  reason: string,
+  tracePath: string,
+  meta: { subagent_type: string; model: string; effort: string; prompt_chars: number },
+): never {
+  appendGuardTrace(tracePath, {
+    ...meta,
+    decision: "deny",
+    reason,
+  });
   const output = {
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
@@ -145,15 +190,31 @@ function main(): void {
   const model = asTrimmedString(inp.model).toLowerCase();
   const effort = asTrimmedString(inp.effort).toLowerCase();
   const prompt = asTrimmedString(inp.prompt);
+  const meta = {
+    subagent_type: subagentType,
+    model,
+    effort,
+    prompt_chars: prompt.length,
+  };
+  const block = (reason: string): never => deny(reason, cfg.trace_path, meta);
+
+  if (customAgents.has(subagentType) && (model || effort)) {
+    const overrides: string[] = [];
+    if (model) overrides.push(`model="${model}"`);
+    if (effort) overrides.push(`effort="${effort}"`);
+    block(
+      `Custom agent "${subagentType}" already pins its model/effort tier; remove ${overrides.join(" and ")} override.`,
+    );
+  }
 
   if (model && bannedModels.has(model)) {
-    deny(
+    block(
       `Model "${model}" is disallowed by agent-guard.config.json. Pick an enabled model alias instead.`,
     );
   }
 
   if (model && effort && bannedPairs.has(`${model}:${effort}`)) {
-    deny(
+    block(
       `Combination "${model}:${effort}" is disallowed by agent-guard.config.json. Use a higher effort tier.`,
     );
   }
@@ -168,7 +229,7 @@ function main(): void {
     if (!effort) missing.push("effort");
     if (missing.length > 0) {
       const allowed = [...customAgents].sort().join(", ");
-      deny(
+      block(
         `Generic Agent call is missing explicit ${missing.join(", ")}. ` +
           `Specify both model and effort, or dispatch a configured custom agent (${allowed}).`,
       );
@@ -187,7 +248,7 @@ function main(): void {
       gaps.push("missing verification/test command");
     }
     if (gaps.length > 0) {
-      deny(
+      block(
         `worker dispatch missing required context (${gaps.join(", ")}). ` +
           "Include target files, key code/contracts, verification command, scope bounds, and stop conditions.",
       );
@@ -198,12 +259,17 @@ function main(): void {
     (subagentType === "reviewer" || subagentType === "reviewer-logic") &&
     !FILE_POINTER_RE.test(prompt)
   ) {
-    deny(
+    block(
       `${subagentType} dispatch missing targeted file or diff pointer (full-repo blind scans are blocked). ` +
         "Pass exact paths, line ranges, or `git diff` scope.",
     );
   }
 
+  appendGuardTrace(cfg.trace_path, {
+    ...meta,
+    decision: "allow",
+    reason: null,
+  });
   process.exit(0);
 }
 

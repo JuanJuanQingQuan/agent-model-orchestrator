@@ -52,7 +52,7 @@ export const ROLES: Record<RoleName, RoleDefinition> = {
     disallowedTools: "Edit, Write, NotebookEdit",
     instructions: [
       "Review proposed plans, diffs, or targeted files in read-only mode; never modify workspace files.",
-      "- Pointer-first: inspect only exact target files or `git diff` scope; trace callers, callees, serialization, and config fallback paths across files instead of full-repo blind scans.",
+      "- Pointer-first: inspect only exact target files or `git diff` scope; batch independent file reads in parallel in the same turn and trace callers, callees, serialization, and config fallback paths across files instead of full-repo blind scans.",
       "- Stop and hand back after ~12 tool calls without new findings; never recursively spawn subagents.",
       "- Report ONLY evidence-backed P0-P2 defects ordered by severity with exact file:line, concrete trigger path, verbatim evidence, and minimal fix guidance. State explicitly if no defects are found.",
     ].join("\n"),
@@ -65,7 +65,7 @@ export const ROLES: Record<RoleName, RoleDefinition> = {
     disallowedTools: "Edit, Write, NotebookEdit",
     instructions: [
       "Review diffs and verify behavior without modifying workspace files. Write temporary reproduction probes strictly under /tmp if needed and clean them up afterward.",
-      "- Pointer-first: inspect exact target files or `git diff` scope; never full-repo blind scan.",
+      "- Pointer-first: inspect exact target files or `git diff` scope; batch independent file reads in parallel in the same turn and never full-repo blind scan.",
       "- Focus on logic bugs, concurrency/race hazards, swallowed errors, nil/bounds safety, security boundaries, and missing edge-case test coverage. Run targeted tests to verify empirically instead of guessing.",
       "- Stop and hand back after ~12 tool calls without converging; never recursively spawn subagents.",
       "- Report ONLY evidence-backed P0-P2 defects ordered by severity with exact file:line, verbatim reproduction output, and concise fix guidance. State explicitly if no defects are found and list residual test gaps.",
@@ -88,13 +88,31 @@ export const ROLES: Record<RoleName, RoleDefinition> = {
 
 export const ROLE_NAMES = Object.keys(ROLES) as RoleName[];
 
-export function parseModelEffort(spec: string, role: RoleName): ModelEffort {
+export const VALID_EFFORTS_BY_RUNTIME = {
+  claude: ["low", "medium", "high", "max"] as readonly string[],
+  codex: ["minimal", "low", "medium", "high", "xhigh"] as readonly string[],
+} as const;
+
+export function parseModelEffort(
+  spec: string,
+  role: RoleName,
+  runtime?: "claude" | "codex",
+): ModelEffort {
   const raw = spec.trim();
   const sep = raw.lastIndexOf(":");
   const model = sep >= 0 ? raw.slice(0, sep).trim() : raw;
   const effort = sep >= 0 ? raw.slice(sep + 1).trim().toLowerCase() : "medium";
   if (!model || !effort) {
     throw new Error(`Invalid --${role} spec "${spec}": expected <model>:<effort>`);
+  }
+  const allowed = runtime
+    ? VALID_EFFORTS_BY_RUNTIME[runtime]
+    : ["minimal", "low", "medium", "high", "xhigh", "max"];
+  if (!allowed.includes(effort)) {
+    const scopeLabel = runtime ? ` for ${runtime}` : "";
+    throw new Error(
+      `Invalid effort "${effort}" in --${role} "${spec}"${scopeLabel}: expected one of ${allowed.join(", ")}`,
+    );
   }
   return { model, effort };
 }

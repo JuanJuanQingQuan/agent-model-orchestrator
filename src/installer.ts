@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -211,6 +212,36 @@ function buildContextConfig(
   return cfg;
 }
 
+function verifyInstalledHook(
+  hookPath: string,
+  stdinPayload: unknown,
+  expectJson: boolean,
+): void {
+  const res = spawnSync(process.execPath, [hookPath], {
+    input: JSON.stringify(stdinPayload),
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  if (res.status !== 0) {
+    throw new Error(
+      `Hook verification failed for ${hookPath} (exit ${res.status}): ${res.stderr || res.error?.message || "unknown error"}`,
+    );
+  }
+  if (expectJson) {
+    const out = res.stdout.trim();
+    if (!out) {
+      throw new Error(`Hook verification failed for ${hookPath}: expected JSON output on stdout`);
+    }
+    try {
+      JSON.parse(out);
+    } catch (err) {
+      throw new Error(
+        `Hook verification failed for ${hookPath}: invalid JSON output (${err instanceof Error ? err.message : String(err)})`,
+      );
+    }
+  }
+}
+
 export function installClaude(options: InstallOptions): void {
   const claudeHome = expandHome(options.claudeHome);
   const agentsDir = path.join(claudeHome, "agents");
@@ -218,13 +249,14 @@ export function installClaude(options: InstallOptions): void {
   const settingsPath = path.join(claudeHome, "settings.json");
   const guardDst = path.join(hooksDir, "agent-guard.mjs");
   const guardCfgDst = path.join(hooksDir, "agent-guard.config.json");
+  const guardTraceDst = path.join(hooksDir, "agent-guard-trace.jsonl");
   const contextDst = path.join(hooksDir, "agent-context.mjs");
   const contextCfgDst = path.join(hooksDir, "agent-context.config.json");
 
   const resolvedRoles = {} as Record<RoleName, ModelEffort>;
   for (const role of ROLE_NAMES) {
     const spec = options.roles[role];
-    const pair = spec ? parseModelEffort(spec, role) : ROLES[role].defaultClaude;
+    const pair = spec ? parseModelEffort(spec, role, "claude") : ROLES[role].defaultClaude;
     resolvedRoles[role] = pair;
     const content = renderClaudeAgent(role, pair.model, pair.effort, options.language);
     writeText(path.join(agentsDir, `${role}.md`), content, options.dryRun);
@@ -240,10 +272,15 @@ export function installClaude(options: InstallOptions): void {
       banned_model_efforts: options.banPair,
       min_worker_prompt_chars: options.minWorkerChars,
       require_explicit_on_generic: !options.allowImplicitGeneric,
+      trace_path: guardTraceDst,
     };
     writeText(guardCfgDst, `${JSON.stringify(guardCfg, null, 2)}\n`, options.dryRun);
 
     registerHookEntry(settingsPath, "PreToolUse", formatHookCommand(guardDst), options.dryRun, "Agent");
+    if (!options.dryRun) {
+      // Probe non-Agent tool so guard exits cleanly without polluting trace with a synthetic dispatch.
+      verifyInstalledHook(guardDst, { tool_name: "Read", tool_input: {} }, false);
+    }
   }
 
   if (!options.noContextHook) {
@@ -253,6 +290,7 @@ export function installClaude(options: InstallOptions): void {
     writeText(contextCfgDst, `${JSON.stringify(contextCfg, null, 2)}\n`, options.dryRun);
     registerHookEntry(settingsPath, "SessionStart", formatHookCommand(contextDst), options.dryRun);
     if (!options.dryRun) {
+      verifyInstalledHook(contextDst, { hook_event_name: "SessionStart", source: "startup" }, true);
       console.log(
         `claude delegation mode: ${options.autoDelegate ? "auto-delegate (user-authorized)" : "manual (conservative)"}`,
       );
@@ -293,7 +331,7 @@ export function installCodex(options: InstallOptions): void {
     const spec = options.roles[role];
     let pair: ModelEffort;
     if (spec) {
-      pair = parseModelEffort(spec, role);
+      pair = parseModelEffort(spec, role, "codex");
     } else {
       if (!options.defaultCodexModel) {
         throw new Error(
@@ -317,6 +355,7 @@ export function installCodex(options: InstallOptions): void {
     writeText(contextCfgDst, `${JSON.stringify(contextCfg, null, 2)}\n`, options.dryRun);
     registerHookEntry(hooksJsonPath, "SessionStart", formatHookCommand(contextDst), options.dryRun);
     if (!options.dryRun) {
+      verifyInstalledHook(contextDst, { hook_event_name: "SessionStart", source: "startup" }, true);
       console.log(
         `codex delegation mode: ${options.autoDelegate ? "auto-delegate (user-authorized)" : "manual (conservative)"}`,
       );

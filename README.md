@@ -48,11 +48,13 @@ For the dispatch decision tree, cold-start trade-offs, and context-passing ratio
   - `writer` — technical reports and docs (never edits business source code)
 - **Claude Code `PreToolUse` hook (`~/.claude/hooks/agent-guard.mjs`)**:
   - Compiled as a standalone ESM file (no `package.json` required under `~/.claude/hooks/`);
+  - Blocks `model` or `effort` overrides on configured custom roles (`scout`, `worker`, `reviewer`, `reviewer-logic`, `writer`) so role tiers cannot be silently downgraded;
   - Blocks optional banned models / `model:effort` pairs configured via `--ban-model` / `--ban-pair`;
   - Requires explicit `model` and `effort` on generic / unnamed `Agent` calls (skips custom agents and `fork`);
   - Requires `worker` prompts to include target file pointers and verification hints;
   - Requires `reviewer` / `reviewer-logic` prompts to include exact file or `diff` pointers (no blind full-repo scans);
-  - Fails open on malformed input and preserves existing user hooks on install/uninstall.
+  - **Always-on redacted telemetry (`~/.claude/hooks/agent-guard-trace.jsonl`)**: appends one metadata-only JSONL record per `Agent` decision (`ts`, `subagent_type`, `model`, `effort`, `decision`, `reason`, `prompt_chars` — never persists prompt text) with fail-open error handling;
+  - Validates per-runtime `effort` tiers at install time, runs a cold-start smoke verification on installed hooks, fails open on malformed input, and preserves existing user hooks on install/uninstall.
 - **Non-invasive `SessionStart` context hook (`hooks/agent-context.mjs`)**:
   - Emits static `hookSpecificOutput.additionalContext` on `startup | resume | clear | compact | fork` for both Claude Code (`settings.json`) and Codex (`hooks.json`) without modifying `CLAUDE.md` or `AGENTS.md`;
   - Pass `--auto-delegate` (opt-in, default `false`) only when you explicitly authorize automatic `Agent` / `spawn_agent` dispatch via the 5-role trigger matrix (includes anti-over-splitting and anti-over-fanout bounds);
