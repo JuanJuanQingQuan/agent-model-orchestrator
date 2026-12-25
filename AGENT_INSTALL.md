@@ -49,7 +49,7 @@ Inspect the dry-run output and confirm no unintended file paths will be modified
 
 1. Run the exact confirmed command without `--dry-run`.
    - **Claude Code**: writes 5 `.md` roles, standalone `~/.claude/hooks/agent-guard.mjs` + config (`PreToolUse`), and (unless `--no-context-hook`) standalone `~/.claude/hooks/agent-context.mjs` + config (`SessionStart`), backing up `~/.claude/settings.json` to `settings.json.bak-orchestrator`.
-   - **Codex**: writes 5 `.toml` roles (automatically setting `sandbox_mode = "read-only"` on `scout`, `reviewer`, and `reviewer-logic`) and (unless `--no-context-hook`) standalone `~/.codex/hooks/agent-context.mjs` + config (`SessionStart` in `~/.codex/hooks.json`, backed up to `hooks.json.bak-orchestrator`).
+   - **Codex**: writes 5 `.toml` roles (automatically setting `sandbox_mode = "read-only"` on `scout`, `reviewer`, and `reviewer-logic`), installs standalone `~/.codex/hooks/agent-guard.mjs` + config (`PreToolUse`, matcher `spawn_agent`, unless `--no-hook`), and (unless `--no-context-hook`) standalone `~/.codex/hooks/agent-context.mjs` + config (`SessionStart`), backing up `~/.codex/hooks.json` to `hooks.json.bak-orchestrator`.
 2. **Never edit `CLAUDE.md` or `AGENTS.md`.** If the user explicitly chose `--no-context-hook`, point them to [rules/snippet.md](rules/snippet.md) for manual reference only.
 
 ## 5. Verify & Report

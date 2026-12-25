@@ -39,7 +39,7 @@ Options:
   --ban-pair <model:effort>       Disallow a model:effort pair in agent-guard (repeatable)
   --min-worker-chars <n>          Minimum worker prompt length (default: 60)
   --allow-implicit-generic        Allow unnamed Agent calls without model/effort
-  --no-hook                       Skip installing Claude Code PreToolUse guard hook
+  --no-hook                       Skip installing PreToolUse guard hook (Claude Code & Codex)
   --no-context-hook               Skip installing SessionStart policy-injection hook
   --auto-delegate                 Opt in to explicit auto-delegation policy in SessionStart (Claude & Codex)
   --dry-run                       Preview actions without writing files

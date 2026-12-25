@@ -19,16 +19,18 @@ flowchart TB
     G --> |"拦截: 禁用模型/缺参数/满仓盲扫"| M
     G --> |"放行"| CR["~/.claude/agents/*.md<br/>(scout, worker, reviewer,<br/>reviewer-logic, writer)"]
 
-    M --> |"Codex: spawn_agent"| XR["~/.codex/agents/*.toml<br/>(scout / reviewer / reviewer-logic<br/>自动加只读沙盒)"]
+    M --> |"Codex: spawn_agent"| GX["PreToolUse Hook<br/>agent-guard.mjs"]
+    GX --> |"拦截: 禁用模型/缺参数/满仓盲扫"| M
+    GX --> |"放行"| XR["~/.codex/agents/*.toml<br/>(scout / reviewer / reviewer-logic<br/>自动加只读沙盒)"]
 
-    M -. "同模型继承全量上下文与缓存" .-> F["fork (Claude Code)"]
+    M -. "Claude: fork (锁同模型)<br/>Codex: fork_turns='all' (可换模型)" .-> F["历史继承旁路"]
     CR --> |"5 要素短打包 + 路径/Diff 指针"| R["真实证据回传<br/>(文件、Diff、命令输出)"]
     XR --> |"5 要素短打包 + 路径/Diff 指针"| R
     R --> M
 ```
 
 - **`SessionStart`（`agent-context.mjs`）**：只在 `startup | resume | clear | compact | fork` 注入一次完全相同的静态策略，不污染规则文件、不每轮重复耗 Token，`--uninstall` 一键摘除。
-- **`PreToolUse`（`agent-guard.mjs`，Claude Code）**：在真正发出子代理请求前，硬拦截禁用模型/档位、通用调用缺参、信息不全的 `worker` 和满仓盲扫的 `reviewer`。
+- **`PreToolUse`（`agent-guard.mjs`，Claude Code & Codex）**：在真正发出子代理请求前，硬拦截禁用模型/档位、通用调用缺参、信息不全的 `worker` 和满仓盲扫的 `reviewer`（分别匹配 Claude Code `Agent` 与 Codex `spawn_agent`）。
 - **只读沙盒（Codex）**：`scout`、`reviewer`、`reviewer-logic` 自动写入 `sandbox_mode = "read-only"`。
 
 派发决策树、冷启动权衡与上下文传递原理见设计文档：[docs/DESIGN.zh-CN.md](docs/DESIGN.zh-CN.md) | [docs/DESIGN.md](docs/DESIGN.md)。

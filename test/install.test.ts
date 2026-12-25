@@ -262,25 +262,82 @@ describe("agent-model-orchestrator", () => {
       }
 
       const cxHooks = JSON.parse(fs.readFileSync(hooksJsonPath, "utf8")) as {
-        hooks: { SessionStart: Array<{ hooks: Array<{ command: string }> }> };
+        hooks: {
+          PreToolUse: Array<{ matcher: string; hooks: Array<{ command: string }> }>;
+          SessionStart: Array<{ hooks: Array<{ command: string }> }>;
+        };
       };
       assert.equal(cxHooks.hooks.SessionStart.length, 2);
       assert.deepEqual(cxHooks.hooks.SessionStart[0], existingSessionHook);
+      assert.equal(cxHooks.hooks.PreToolUse.length, 1);
+      assert.equal(cxHooks.hooks.PreToolUse[0]!.matcher, "spawn_agent");
+      assert.match(cxHooks.hooks.PreToolUse[0]!.hooks[0]!.command, /agent-guard\.mjs/);
+
+      const cxGuardPath = path.join(cx, "hooks", "agent-guard.mjs");
+      // Codex generic spawn_agent without agent_type/model/reasoning_effort is denied
+      const cxDenyGen = runHook(cxGuardPath, {
+        tool_name: "spawn_agent",
+        tool_input: { fork_context: false, message: "hi" },
+      });
+      assert.equal(cxDenyGen?.hookSpecificOutput.permissionDecision, "deny");
+      assert.match(cxDenyGen?.hookSpecificOutput.permissionDecisionReason, /reasoning_effort/);
+      // Codex configured custom agent allowed
+      assert.equal(
+        runHook(cxGuardPath, {
+          tool_name: "spawn_agent",
+          tool_input: { agent_type: "scout", fork_context: false, message: "scan config" },
+        }),
+        null,
+      );
+      // Codex blind reviewer denied, targeted reviewer allowed
+      const cxDenyRev = runHook(cxGuardPath, {
+        tool_name: "spawn_agent",
+        tool_input: { agent_type: "reviewer", message: "review entire repo" },
+      });
+      assert.equal(cxDenyRev?.hookSpecificOutput.permissionDecision, "deny");
+      assert.equal(
+        runHook(cxGuardPath, {
+          tool_name: "spawn_agent",
+          tool_input: { agent_type: "reviewer", message: "Review src/auth.ts:10-80 for fallback bugs" },
+        }),
+        null,
+      );
+      // Codex vague worker denied, structured worker allowed
+      const cxDenyWork = runHook(cxGuardPath, {
+        tool_name: "spawn_agent",
+        tool_input: { agent_type: "worker", message: "fix it" },
+      });
+      assert.equal(cxDenyWork?.hookSpecificOutput.permissionDecision, "deny");
+      assert.equal(
+        runHook(cxGuardPath, {
+          tool_name: "spawn_agent",
+          tool_input: {
+            agent_type: "worker",
+            message:
+              "Update src/app.ts to validate empty input and keep existing behavior intact; run npm test and return diff verbatim.",
+          },
+        }),
+        null,
+      );
+
       const cxContextRes = runHook(path.join(cx, "hooks", "agent-context.mjs"), {
         hook_event_name: "SessionStart",
       });
       assert.equal(cxContextRes?.hookSpecificOutput.hookEventName, "SessionStart");
       assert.match(cxContextRes?.hookSpecificOutput.additionalContext, /spawn_agent/);
       assert.match(cxContextRes?.hookSpecificOutput.additionalContext, /send_input/);
+      assert.match(cxContextRes?.hookSpecificOutput.additionalContext, /fork_turns/);
 
       runCli(["--target", "codex", "--codex-home", cx, "--uninstall"]);
       for (const [role] of expected) {
         assert.equal(fs.existsSync(path.join(cx, "agents", `${role}.toml`)), false);
       }
+      assert.equal(fs.existsSync(cxGuardPath), false);
       assert.equal(fs.existsSync(path.join(cx, "hooks", "agent-context.mjs")), false);
       const cxAfter = JSON.parse(fs.readFileSync(hooksJsonPath, "utf8")) as {
-        hooks: { SessionStart: unknown[] };
+        hooks: { PreToolUse: unknown[]; SessionStart: unknown[] };
       };
+      assert.deepEqual(cxAfter.hooks.PreToolUse, []);
       assert.deepEqual(cxAfter.hooks.SessionStart, [existingSessionHook]);
     } finally {
       fs.rmSync(td, { recursive: true, force: true });
