@@ -19,16 +19,18 @@ flowchart TB
     G --> |"deny: banned / missing args / blind scan"| M
     G --> |"allow"| CR["~/.claude/agents/*.md<br/>(scout, worker, reviewer,<br/>reviewer-logic, writer)"]
 
-    M --> |"Codex: spawn_agent"| XR["~/.codex/agents/*.toml<br/>(read-only sandbox on<br/>scout / reviewer / reviewer-logic)"]
+    M --> |"Codex: spawn_agent"| GX["PreToolUse Hook<br/>agent-guard.mjs"]
+    GX --> |"deny: banned / missing args / blind scan"| M
+    GX --> |"allow"| XR["~/.codex/agents/*.toml<br/>(read-only sandbox on<br/>scout / reviewer / reviewer-logic)"]
 
-    M -. "same-model full history" .-> F["fork (Claude Code)"]
+    M -. "Claude: fork (same model)<br/>Codex: fork_turns='all' (can switch model)" .-> F["History Inheritance"]
     CR --> |"5-item brief + file:line / diff pointers"| R["Verified Evidence<br/>(Files, Diffs, Command Output)"]
     XR --> |"5-item brief + file:line / diff pointers"| R
     R --> M
 ```
 
 - **`SessionStart` (`agent-context.mjs`)**: Runs once on `startup | resume | clear | compact | fork` with static text — zero per-turn token waste and cleanly removed on `--uninstall`.
-- **`PreToolUse` (`agent-guard.mjs`, Claude Code)**: Blocks banned models/pairs, implicit generic calls, under-specified `worker` briefs, and blind full-repo `reviewer` scans before tokens are spent.
+- **`PreToolUse` (`agent-guard.mjs`, Claude Code & Codex)**: Blocks banned models/pairs, implicit generic calls, under-specified `worker` briefs, and blind full-repo `reviewer` scans before tokens are spent (matches `Agent` on Claude Code and `spawn_agent` on Codex).
 - **Read-only sandbox (Codex)**: `scout`, `reviewer`, and `reviewer-logic` automatically emit `sandbox_mode = "read-only"`.
 
 For the dispatch decision tree, cold-start trade-offs, and context-passing rationale, see [docs/DESIGN.md](docs/DESIGN.md) | [docs/DESIGN.zh-CN.md](docs/DESIGN.zh-CN.md).

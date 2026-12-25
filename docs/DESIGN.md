@@ -43,8 +43,9 @@ flowchart LR
 
 | Scenario | Mechanism | What Gets Passed |
 | --- | --- | --- |
-| **Same model, needs full history** (Claude Code) | `subagent_type: "fork"` | Full parent history & prompt cache automatically |
-| **Model switch (`scout` / `worker` / `reviewer` / `reviewer-logic`)** | Fresh window + 5-item brief | Target files, key snippets/contracts, exact verification command, allowed scope, stop/re-plan conditions + `file:line` / `git diff` pointers |
+| **Same model, needs full history** (Claude Code) | `subagent_type: "fork"` | Full parent history & prompt cache automatically (locked to same model) |
+| **Codex history inheritance vs isolation** | `fork_turns: "all"` (default) / `"none"` | `"all"` inherits parent history even when switching to the role's model (pays one cold-start prefill; use for targeted `reviewer`/continuation); `"none"` starts isolated (use for noisy `scout` or independent `worker` tasks) |
+| **Fresh window model switch** | Empty window + 5-item brief | Target files, key snippets/contracts, exact verification command, allowed scope, stop/re-plan conditions + `file:line` / `git diff` pointers |
 | **Follow-up on same task** | `SendMessage` (Claude) / `send_input` (Codex) | Reuse the existing subagent window and cache instead of spawning fresh |
 
 - **Why fail-open hooks?** `agent-guard.mjs` and `agent-context.mjs` fail open on malformed JSON so a broken payload never locks out unrelated user work.

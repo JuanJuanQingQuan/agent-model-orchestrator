@@ -65,7 +65,7 @@ function renderContext(cfg: SessionContextConfig): string {
   const resumeTool = isClaude ? "`SendMessage`" : "`send_input`";
   const forkNote = isClaude
     ? " For same-model parallel/background work needing full history and prompt cache, use `subagent_type: \"fork\"`."
-    : "";
+    : " Codex supports `fork_turns` on `spawn_agent` (`\"all\"` inherits parent history even when switching to the role's model, paying one cold-start prefill; `\"none\"` starts a clean isolated window). Use `fork_turns: \"none\"` for noisy log/repo scans (`scout`) or independent `worker` tasks, and keep `\"all\"` when parent context is directly needed (e.g. targeted `reviewer` / continuation).";
 
   const roleParam = isClaude ? "`subagent_type`" : "`agent_type`";
   const defaultRuleNote = isClaude

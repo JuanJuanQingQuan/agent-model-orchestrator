@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * Deterministic PreToolUse hook (matcher: Agent) for Claude Code subagent dispatch.
+ * Deterministic PreToolUse hook for subagent dispatch on BOTH Claude Code and Codex:
+ * - Claude Code: matcher `Agent` (`subagent_type`, `model`, `effort`, `prompt`)
+ * - Codex: matcher `spawn_agent` (`agent_type`, `model`, `reasoning_effort`, `message`)
  *
  * Reads optional policy config from `agent-guard.config.json` in the same directory:
  * {
@@ -169,9 +171,11 @@ function main(): void {
     process.exit(0);
   }
 
-  if (payload.tool_name !== "Agent") {
+  const toolName = asTrimmedString(payload.tool_name);
+  if (toolName !== "Agent" && toolName !== "spawn_agent") {
     process.exit(0);
   }
+  const isCodex = toolName === "spawn_agent";
 
   if (!payload.tool_input || typeof payload.tool_input !== "object" || Array.isArray(payload.tool_input)) {
     process.exit(0);
@@ -186,10 +190,11 @@ function main(): void {
   );
   const minWorkerChars = cfg.min_worker_prompt_chars;
 
-  const subagentType = asTrimmedString(inp.subagent_type);
+  const subagentType = asTrimmedString(isCodex ? inp.agent_type : inp.subagent_type);
   const model = asTrimmedString(inp.model).toLowerCase();
-  const effort = asTrimmedString(inp.effort).toLowerCase();
-  const prompt = asTrimmedString(inp.prompt);
+  const effort = asTrimmedString(isCodex ? inp.reasoning_effort : inp.effort).toLowerCase();
+  const prompt = asTrimmedString(isCodex ? inp.message : inp.prompt);
+  const effortField = isCodex ? "reasoning_effort" : "effort";
   const meta = {
     subagent_type: subagentType,
     model,
@@ -201,7 +206,7 @@ function main(): void {
   if (customAgents.has(subagentType) && (model || effort)) {
     const overrides: string[] = [];
     if (model) overrides.push(`model="${model}"`);
-    if (effort) overrides.push(`effort="${effort}"`);
+    if (effort) overrides.push(`${effortField}="${effort}"`);
     block(
       `Custom agent "${subagentType}" already pins its model/effort tier; remove ${overrides.join(" and ")} override.`,
     );
@@ -222,16 +227,16 @@ function main(): void {
   if (
     cfg.require_explicit_on_generic &&
     !customAgents.has(subagentType) &&
-    subagentType !== "fork"
+    (isCodex || subagentType !== "fork")
   ) {
     const missing: string[] = [];
     if (!model) missing.push("model");
-    if (!effort) missing.push("effort");
+    if (!effort) missing.push(isCodex ? "reasoning_effort" : "effort");
     if (missing.length > 0) {
       const allowed = [...customAgents].sort().join(", ");
       block(
-        `Generic Agent call is missing explicit ${missing.join(", ")}. ` +
-          `Specify both model and effort, or dispatch a configured custom agent (${allowed}).`,
+        `Generic ${toolName} call is missing explicit ${missing.join(", ")}. ` +
+          `Specify both model and ${effortField}, or dispatch a configured custom agent (${allowed}).`,
       );
     }
   }

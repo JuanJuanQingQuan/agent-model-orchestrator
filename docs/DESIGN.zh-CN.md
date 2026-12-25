@@ -43,8 +43,9 @@ flowchart LR
 
 | 场景 | 机制 | 传递内容 |
 | --- | --- | --- |
-| **同模型，需要完整历史**（Claude Code） | `subagent_type: "fork"` | 自动继承父会话完整历史与前缀缓存 |
-| **跨模型派发（`scout` / `worker` / `reviewer` / `reviewer-logic`）** | 空窗口 + 5 要素短打包 | 目标文件、关键代码片段/契约、精确验收命令、允许改动范围、停手条件 + `file:line` / `git diff` 指针 |
+| **同模型，需要完整历史**（Claude Code） | `subagent_type: "fork"` | 自动继承父会话完整历史与前缀缓存（锁定同模型） |
+| **Codex 历史继承与隔离** | `fork_turns: "all"`（默认）/ `"none"` | `"all"` 可在切到目标角色模型的同时继承父历史（付一次冷启动 Prefill，适合定向 `reviewer` 或接力任务）；`"none"` 开干净空窗口（适合隔离噪音的 `scout` 或独立 `worker`） |
+| **空窗口跨模型派发** | 空窗口 + 5 要素短打包 | 目标文件、关键代码片段/契约、精确验收命令、允许改动范围、停手条件 + `file:line` / `git diff` 指针 |
 | **同一任务追问/返工** | `SendMessage`（Claude）/ `send_input`（Codex） | 复用原活跃子代理窗口与缓存，不重开新代理 |
 
 - **为什么 hook 异常时 fail-open？**：`agent-guard.mjs` 与 `agent-context.mjs` 遇到异常 JSON 或缺失配置时直接放行，避免把用户无关工作卡死。

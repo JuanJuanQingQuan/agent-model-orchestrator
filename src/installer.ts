@@ -202,7 +202,7 @@ function buildContextConfig(
     roles: rolesSummary,
     autoDelegate: options.autoDelegate,
   };
-  if (runtime === "claude") {
+  if (runtime === "claude" || options.banModel.length > 0 || options.banPair.length > 0) {
     cfg.bannedModels = options.banModel;
     cfg.bannedPairs = options.banPair;
   }
@@ -323,6 +323,8 @@ export function installCodex(options: InstallOptions): void {
   const agentsDir = path.join(codexHome, "agents");
   const hooksDir = path.join(codexHome, "hooks");
   const hooksJsonPath = path.join(codexHome, "hooks.json");
+  const guardDst = path.join(hooksDir, "agent-guard.mjs");
+  const guardCfgDst = path.join(hooksDir, "agent-guard.config.json");
   const contextDst = path.join(hooksDir, "agent-context.mjs");
   const contextCfgDst = path.join(hooksDir, "agent-context.config.json");
 
@@ -348,6 +350,24 @@ export function installCodex(options: InstallOptions): void {
     writeText(path.join(agentsDir, `${role}.toml`), content, options.dryRun);
   }
 
+  if (!options.noHook) {
+    const guardSrc = fs.readFileSync(GUARD_SRC_PATH, "utf8");
+    writeText(guardDst, guardSrc, options.dryRun, true);
+    const guardCfg = {
+      custom_agents: [...ROLE_NAMES],
+      banned_models: options.banModel,
+      banned_model_efforts: options.banPair,
+      min_worker_prompt_chars: options.minWorkerChars,
+      require_explicit_on_generic: !options.allowImplicitGeneric,
+      trace_path: path.join(hooksDir, "agent-guard-trace.jsonl"),
+    };
+    writeText(guardCfgDst, `${JSON.stringify(guardCfg, null, 2)}\n`, options.dryRun);
+    registerHookEntry(hooksJsonPath, "PreToolUse", formatHookCommand(guardDst), options.dryRun, "spawn_agent");
+    if (!options.dryRun) {
+      verifyInstalledHook(guardDst, { tool_name: "Read", tool_input: {} }, false);
+    }
+  }
+
   if (!options.noContextHook) {
     const contextSrc = fs.readFileSync(CONTEXT_SRC_PATH, "utf8");
     writeText(contextDst, contextSrc, options.dryRun, true);
@@ -359,10 +379,13 @@ export function installCodex(options: InstallOptions): void {
       console.log(
         `codex delegation mode: ${options.autoDelegate ? "auto-delegate (user-authorized)" : "manual (conservative)"}`,
       );
-      console.log(
-        "note: Codex tracks hook trust via [hooks.state] trusted_hash in config.toml. Approve the new SessionStart hook once inside Codex (this installer never fabricates trust hashes).",
-      );
     }
+  }
+
+  if (!options.dryRun && (!options.noHook || !options.noContextHook)) {
+    console.log(
+      "note: Codex tracks hook trust via [hooks.state] trusted_hash in config.toml. Approve the new hook(s) once inside Codex (this installer never fabricates trust hashes).",
+    );
   }
 }
 
@@ -371,12 +394,16 @@ export function uninstallCodex(dryRun: boolean, rawCodexHome: string): void {
   const agentsDir = path.join(codexHome, "agents");
   const hooksDir = path.join(codexHome, "hooks");
   const hooksJsonPath = path.join(codexHome, "hooks.json");
+  const guardDst = path.join(hooksDir, "agent-guard.mjs");
   const contextDst = path.join(hooksDir, "agent-context.mjs");
 
   for (const role of ROLE_NAMES) {
     removeFile(path.join(agentsDir, `${role}.toml`), dryRun);
   }
+  removeFile(guardDst, dryRun);
+  removeFile(path.join(hooksDir, "agent-guard.config.json"), dryRun);
   removeFile(contextDst, dryRun);
   removeFile(path.join(hooksDir, "agent-context.config.json"), dryRun);
+  unregisterHookEntry(hooksJsonPath, "PreToolUse", formatHookCommand(guardDst), dryRun, "spawn_agent");
   unregisterHookEntry(hooksJsonPath, "SessionStart", formatHookCommand(contextDst), dryRun);
 }
