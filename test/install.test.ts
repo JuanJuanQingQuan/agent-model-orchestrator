@@ -288,10 +288,45 @@ describe("agent-model-orchestrator", () => {
   });
 
   it("rejects invalid CLI arguments with non-zero exit", () => {
-    const bad = spawnSync(process.execPath, [CLI_PATH, "--target", "unknown"], {
+      const bad = spawnSync(process.execPath, [CLI_PATH, "--target", "unknown"], {
       encoding: "utf8",
     });
     assert.notEqual(bad.status, 0);
     assert.match(bad.stderr, /Invalid --target/);
+  });
+
+  it("emits explicit auto-delegate policy only when --auto-delegate is passed (claude & codex)", () => {
+    const td = makeTempDir();
+    try {
+      const chDefault = path.join(td, "claude-default");
+      const chAuto = path.join(td, "claude-auto");
+      const cxDefault = path.join(td, "codex-default");
+      const cxAuto = path.join(td, "codex-auto");
+
+      runCli(["--target", "claude", "--claude-home", chDefault]);
+      runCli(["--target", "claude", "--claude-home", chAuto, "--auto-delegate"]);
+      runCli(["--target", "codex", "--codex-home", cxDefault, "--default-codex-model", "m1"]);
+      runCli(["--target", "codex", "--codex-home", cxAuto, "--default-codex-model", "m1", "--auto-delegate"]);
+
+      const cDefText = runHook(path.join(chDefault, "hooks", "agent-context.mjs"), {})!.hookSpecificOutput.additionalContext;
+      const cAutoText = runHook(path.join(chAuto, "hooks", "agent-context.mjs"), {})!.hookSpecificOutput.additionalContext;
+      const xDefText = runHook(path.join(cxDefault, "hooks", "agent-context.mjs"), {})!.hookSpecificOutput.additionalContext;
+      const xAutoText = runHook(path.join(cxAuto, "hooks", "agent-context.mjs"), {})!.hookSpecificOutput.additionalContext;
+
+      assert.doesNotMatch(cDefText, /explicitly authorized/);
+      assert.doesNotMatch(xDefText, /explicitly authorized/);
+
+      assert.match(cAutoText, /explicitly authorized/);
+      assert.match(cAutoText, /`Agent`/);
+      assert.match(cAutoText, /`subagent_type`/);
+      assert.match(cAutoText, /default to 1 best-fit reviewer/);
+
+      assert.match(xAutoText, /explicitly authorized/);
+      assert.match(xAutoText, /`spawn_agent`/);
+      assert.match(xAutoText, /`agent_type`/);
+      assert.match(xAutoText, /overrides the default prohibition/);
+    } finally {
+      fs.rmSync(td, { recursive: true, force: true });
+    }
   });
 });

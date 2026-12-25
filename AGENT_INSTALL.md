@@ -30,7 +30,10 @@ Present a concise proposal and ask the user to confirm:
 4. **Policy injection mode** (explicitly ask — do NOT silently edit `CLAUDE.md`/`AGENTS.md` or double-inject!):
    - **Recommended**: non-invasive `SessionStart` hook (`agent-context.mjs`, default) emitting static `hookSpecificOutput.additionalContext` on `startup | resume | clear | compact | fork` without touching `CLAUDE.md` or `AGENTS.md`.
    - If the user already maintains equivalent rules in `CLAUDE.md` or `AGENTS.md`, ask whether to pass `--no-context-hook` to avoid duplicate injection (or keep `SessionStart` and let the user manually trim their old section).
-5. **Codex hook trust note**: if installing the Codex `SessionStart` hook, tell the user upfront that Codex tracks hook trust via `[hooks.state."..."] trusted_hash` in `~/.codex/config.toml`. This installer writes `~/.codex/hooks.json` only and **never fabricates `trusted_hash`** — the user approves the new hook once inside Codex.
+5. **Delegation mode** (explicitly ask for BOTH Claude Code and Codex — never assume authorization!):
+   - **Auto-delegate (`--auto-delegate`)**: injects an explicit user-authorization statement, 5-role trigger matrix, anti-over-splitting bounds, and anti-over-fanout guidance (default to 1 best-fit reviewer; let `writer` read source directly) so `Agent` / `spawn_agent` actually fires when matched.
+   - **Manual / conservative (default, omit `--auto-delegate`)**: injects role list and context protocol only, leaving delegation to the host's default discretion or explicit user prompts.
+6. **Codex hook trust note**: if installing the Codex `SessionStart` hook, tell the user upfront that Codex tracks hook trust via `[hooks.state."..."] trusted_hash` in `~/.codex/config.toml`. This installer writes `~/.codex/hooks.json` only and **never fabricates `trusted_hash`** — the user approves the new hook once inside Codex.
 
 ## 3. Build & Dry-Run
 

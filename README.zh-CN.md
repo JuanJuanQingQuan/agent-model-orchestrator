@@ -55,6 +55,7 @@ flowchart TB
   - 幂等写入 `~/.claude/settings.json` 并自动备份，异常输入 fail-open，绝不影响用户已有 hook。
 - **无侵入 `SessionStart` 上下文注入 hook（`hooks/agent-context.mjs`）**：
   - 同时支持 Claude Code（`settings.json`）与 Codex（`hooks.json`），在 `startup | resume | clear | compact | fork` 注入静态 `hookSpecificOutput.additionalContext`，完全不改 `CLAUDE.md` / `AGENTS.md`；
+  - 传入 `--auto-delegate`（默认关闭，需用户显式开启）后，才注入用户授权声明、5 角色正向触发矩阵及防误拆/防过度扇出约束，让 `Agent` / `spawn_agent` 按场景自动触发；
   - 若你已在自己的规则文件里维护了同等策略，传入 `--no-context-hook` 即可避免双份注入；
   - Codex 侧绝不伪造 `[hooks.state] trusted_hash`，安装后在 Codex 内确认一次信任即可。
 - **Codex 只读角色自动加沙盒**：`scout`、`reviewer`、`reviewer-logic` 自动写入 `sandbox_mode = "read-only"`。

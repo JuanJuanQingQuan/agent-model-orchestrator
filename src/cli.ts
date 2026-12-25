@@ -41,6 +41,7 @@ Options:
   --allow-implicit-generic        Allow unnamed Agent calls without model/effort
   --no-hook                       Skip installing Claude Code PreToolUse guard hook
   --no-context-hook               Skip installing SessionStart policy-injection hook
+  --auto-delegate                 Opt in to explicit auto-delegation policy in SessionStart (Claude & Codex)
   --dry-run                       Preview actions without writing files
   --uninstall                     Remove installed files and hook entry
   -h, --help                      Show this help message`);
@@ -68,6 +69,7 @@ function parseCliArgs(argv: string[]): InstallOptions | "help" {
       "allow-implicit-generic": { type: "boolean", default: false },
       "no-hook": { type: "boolean", default: false },
       "no-context-hook": { type: "boolean", default: false },
+      "auto-delegate": { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       uninstall: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
@@ -108,6 +110,7 @@ function parseCliArgs(argv: string[]): InstallOptions | "help" {
     allowImplicitGeneric: values["allow-implicit-generic"],
     noHook: values["no-hook"],
     noContextHook: values["no-context-hook"],
+    autoDelegate: values["auto-delegate"],
     dryRun: values["dry-run"],
     uninstall: values.uninstall,
   };

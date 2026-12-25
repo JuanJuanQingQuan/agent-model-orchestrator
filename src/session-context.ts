@@ -24,6 +24,7 @@ export interface RoleSummary {
 export interface SessionContextConfig {
   runtime: "claude" | "codex";
   roles: Record<string, RoleSummary>;
+  autoDelegate?: boolean;
   bannedModels?: string[];
   bannedPairs?: string[];
   language?: string;
@@ -66,9 +67,29 @@ function renderContext(cfg: SessionContextConfig): string {
     ? " For same-model parallel/background work needing full history and prompt cache, use `subagent_type: \"fork\"`."
     : "";
 
+  const roleParam = isClaude ? "`subagent_type`" : "`agent_type`";
+  const defaultRuleNote = isClaude
+    ? "this overrides the default reluctance to spawn subagents"
+    : "this overrides the default prohibition on spawning sub-agents";
+
+  const headerLines =
+    cfg.autoDelegate === true
+      ? [
+          `[agent-model-orchestrator] Multi-model subagent orchestration is active. The user has explicitly authorized and requested automatic subagent delegation via ${dispatchTool} for the matching scenarios below (${defaultRuleNote}).`,
+          `Dispatch ${dispatchTool} (pass ${roleParam} directly; do NOT override model/effort) when a task matches one of these scenarios:`,
+          "- `scout`: read-only log/trace triage, multi-file config/env/dependency scans, or call-chain discovery.",
+          "- `worker`: well-defined feature/bugfix + unit tests within explicit target files and contracts; spawn multiple `worker` agents in parallel in the same turn for 2+ independent disjoint tasks.",
+          "- `reviewer` / `reviewer-logic`: explicit code, contract, concurrency, or security review on targeted files or diffs — default to 1 best-fit reviewer (use both only for large cross-cutting or explicit dual-dimension reviews).",
+          "- `writer`: technical reports, architecture audits, or design docs without modifying business source code — let `writer` read source files directly instead of chaining multiple scout hops first.",
+          "Do NOT dispatch for single-file trivial fixes, tightly coupled tiny refactors, or 1-2 direct file reads — complete those directly in the main session.",
+        ]
+      : [
+          "[agent-model-orchestrator] Multi-model subagent orchestration is active.",
+          `Default to completing coupled or short tasks directly in the main session. Dispatch ${dispatchTool} only for high-volume read-only reconnaissance, 2+ independent parallel tasks with disjoint write sets, or a focused final review.`,
+        ];
+
   const lines = [
-    "[agent-model-orchestrator] Multi-model subagent orchestration is active.",
-    `Default to completing coupled or short tasks directly in the main session. Dispatch ${dispatchTool} only for high-volume read-only reconnaissance, 2+ independent parallel tasks with disjoint write sets, or a focused final review.`,
+    ...headerLines,
     "Configured roles:",
     ...roleLines,
     `Context-passing protocol:${forkNote} When switching models, pack 5 items (target files, key snippets/contracts, exact verification command, allowed scope, stop/re-plan conditions) and pass pointers (\`file:line\` / \`git diff\`) instead of pasting long history. Reuse an active subagent via ${resumeTool} for follow-ups.`,

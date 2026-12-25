@@ -27,6 +27,7 @@ export interface InstallOptions {
   allowImplicitGeneric: boolean;
   noHook: boolean;
   noContextHook: boolean;
+  autoDelegate: boolean;
   dryRun: boolean;
   uninstall: boolean;
 }
@@ -198,6 +199,7 @@ function buildContextConfig(
   const cfg: Record<string, unknown> = {
     runtime,
     roles: rolesSummary,
+    autoDelegate: options.autoDelegate,
   };
   if (runtime === "claude") {
     cfg.bannedModels = options.banModel;
@@ -250,6 +252,11 @@ export function installClaude(options: InstallOptions): void {
     const contextCfg = buildContextConfig("claude", resolvedRoles, options);
     writeText(contextCfgDst, `${JSON.stringify(contextCfg, null, 2)}\n`, options.dryRun);
     registerHookEntry(settingsPath, "SessionStart", formatHookCommand(contextDst), options.dryRun);
+    if (!options.dryRun) {
+      console.log(
+        `claude delegation mode: ${options.autoDelegate ? "auto-delegate (user-authorized)" : "manual (conservative)"}`,
+      );
+    }
   }
 }
 
@@ -310,6 +317,9 @@ export function installCodex(options: InstallOptions): void {
     writeText(contextCfgDst, `${JSON.stringify(contextCfg, null, 2)}\n`, options.dryRun);
     registerHookEntry(hooksJsonPath, "SessionStart", formatHookCommand(contextDst), options.dryRun);
     if (!options.dryRun) {
+      console.log(
+        `codex delegation mode: ${options.autoDelegate ? "auto-delegate (user-authorized)" : "manual (conservative)"}`,
+      );
       console.log(
         "note: Codex tracks hook trust via [hooks.state] trusted_hash in config.toml. Approve the new SessionStart hook once inside Codex (this installer never fabricates trust hashes).",
       );
