@@ -382,6 +382,98 @@ describe("agent-model-orchestrator", () => {
       assert.match(xAutoText, /`spawn_agent`/);
       assert.match(xAutoText, /`agent_type`/);
       assert.match(xAutoText, /overrides the default prohibition/);
+      assert.match(cAutoText, /do NOT pre-solve or duplicate/);
+      assert.match(cDefText, /hand off early/);
+      assert.match(cAutoText, /architecture\/cross-file contracts/);
+      assert.match(cAutoText, /logic\/concurrency\/error-handling\/security/);
+    } finally {
+      fs.rmSync(td, { recursive: true, force: true });
+    }
+  });
+
+  it("blocks custom-agent model/effort overrides, logs redacted always-on guard trace, and validates effort tiers", () => {
+    const td = makeTempDir();
+    try {
+      const ch = path.join(td, "claude-trace");
+      // Invalid effort for claude rejected at install time
+      const badEffort = spawnSync(
+        process.execPath,
+        [CLI_PATH, "--target", "claude", "--claude-home", ch, "--scout", "haiku:minimal"],
+        { encoding: "utf8" },
+      );
+      assert.notEqual(badEffort.status, 0);
+      assert.match(badEffort.stderr, /Invalid effort "minimal".*for claude/);
+
+      const badCodexEffort = spawnSync(
+        process.execPath,
+        [
+          CLI_PATH,
+          "--target", "codex",
+          "--codex-home", path.join(td, "codex-bad"),
+          "--default-codex-model", "m1",
+          "--reviewer", "m1:ultra",
+        ],
+        { encoding: "utf8" },
+      );
+      assert.notEqual(badCodexEffort.status, 0);
+      assert.match(badCodexEffort.stderr, /Invalid effort "ultra".*for codex/);
+
+      runCli(["--target", "claude", "--claude-home", ch]);
+
+      // Verify reviewer PE includes parallel read guidance
+      assert.match(
+        fs.readFileSync(path.join(ch, "agents", "reviewer.md"), "utf8"),
+        /batch independent file reads in parallel/i,
+      );
+      assert.match(
+        fs.readFileSync(path.join(ch, "agents", "reviewer-logic.md"), "utf8"),
+        /batch independent file reads in parallel/i,
+      );
+
+      const hookPath = path.join(ch, "hooks", "agent-guard.mjs");
+      const tracePath = path.join(ch, "hooks", "agent-guard-trace.jsonl");
+      // Cold-start install verification used a non-Agent Read probe, so trace should not have synthetic entries yet
+      assert.equal(fs.existsSync(tracePath), false);
+
+      // Custom agent effort override is denied
+      const overrideRes = runHook(hookPath, {
+        tool_name: "Agent",
+        tool_input: {
+          subagent_type: "reviewer",
+          effort: "low",
+          prompt: "Review src/auth.ts:1-50 SECRET_SHOULD_NOT_BE_LOGGED",
+        },
+      });
+      assert.equal(overrideRes?.hookSpecificOutput.permissionDecision, "deny");
+      assert.match(overrideRes?.hookSpecificOutput.permissionDecisionReason, /already pins its model\/effort tier/);
+
+      // Clean custom agent dispatch allowed
+      const okRes = runHook(hookPath, {
+        tool_name: "Agent",
+        tool_input: {
+          subagent_type: "reviewer",
+          prompt: "Review src/auth.ts:1-50 ANOTHER_SECRET_PROMPT_BODY",
+        },
+      });
+      assert.equal(okRes, null);
+
+      // Always-on trace file exists, captures both decisions, and never logs prompt text
+      assert.equal(fs.existsSync(tracePath), true);
+      const rawTrace = fs.readFileSync(tracePath, "utf8");
+      assert.doesNotMatch(rawTrace, /SECRET_SHOULD_NOT_BE_LOGGED/);
+      assert.doesNotMatch(rawTrace, /ANOTHER_SECRET_PROMPT_BODY/);
+      const rows = rawTrace
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l) as Record<string, unknown>);
+      assert.equal(rows.length, 2);
+      assert.equal(rows[0]!.decision, "deny");
+      assert.equal(rows[0]!.subagent_type, "reviewer");
+      assert.equal(rows[0]!.effort, "low");
+      assert.equal(rows[1]!.decision, "allow");
+      assert.equal(rows[1]!.subagent_type, "reviewer");
+      assert.equal(rows[1]!.reason, null);
+      assert.equal(typeof rows[1]!.prompt_chars, "number");
     } finally {
       fs.rmSync(td, { recursive: true, force: true });
     }

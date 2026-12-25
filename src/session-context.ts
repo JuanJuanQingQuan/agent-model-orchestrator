@@ -79,13 +79,15 @@ function renderContext(cfg: SessionContextConfig): string {
           `Dispatch ${dispatchTool} (pass ${roleParam} directly; do NOT override model/effort) when a task matches one of these scenarios:`,
           "- `scout`: read-only log/trace triage, multi-file config/env/dependency scans, or call-chain discovery.",
           "- `worker`: well-defined feature/bugfix + unit tests within explicit target files and contracts; spawn multiple `worker` agents in parallel in the same turn for 2+ independent disjoint tasks.",
-          "- `reviewer` / `reviewer-logic`: explicit code, contract, concurrency, or security review on targeted files or diffs — default to 1 best-fit reviewer (use both only for large cross-cutting or explicit dual-dimension reviews).",
+          "- `reviewer` / `reviewer-logic`: targeted read-only review on exact files or diffs — use `reviewer` for architecture/cross-file contracts/config fallback/data compatibility, and `reviewer-logic` for logic/concurrency/error-handling/security/repro tests; default to 1 best-fit reviewer (use both only for large cross-cutting or explicit dual-dimension reviews).",
           "- `writer`: technical reports, architecture audits, or design docs without modifying business source code — let `writer` read source files directly instead of chaining multiple scout hops first.",
+          "Hand off early once target files and scope are clear; do NOT pre-solve or duplicate the full implementation or review in the main session before delegating.",
           "Do NOT dispatch for single-file trivial fixes, tightly coupled tiny refactors, or 1-2 direct file reads — complete those directly in the main session.",
         ]
       : [
           "[agent-model-orchestrator] Multi-model subagent orchestration is active.",
           `Default to completing coupled or short tasks directly in the main session. Dispatch ${dispatchTool} only for high-volume read-only reconnaissance, 2+ independent parallel tasks with disjoint write sets, or a focused final review.`,
+          "When delegating, hand off early once target files and scope are clear rather than pre-solving or duplicating the full work in the main session first.",
         ];
 
   const lines = [

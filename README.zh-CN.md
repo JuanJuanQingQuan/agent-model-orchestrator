@@ -50,11 +50,13 @@ flowchart TB
   - `writer`：技术报告与方案文档撰写（不改业务源码）
 - **Claude Code `PreToolUse` 硬卡口（`~/.claude/hooks/agent-guard.mjs`）**：
   - 编译为独立 ESM 单文件（`~/.claude/hooks/` 下无需 `package.json` 即可运行）；
+  - 禁止对已配置的自定义角色（`scout` / `worker` / `reviewer` / `reviewer-logic` / `writer`）覆写 `model` 或 `effort`，守住预设档位边界；
   - 按 `--ban-model` / `--ban-pair` 拦截禁用模型或 `model:effort` 组合；
   - 通用 / 未命名 `Agent` 调用强制显式传入 `model` 和 `effort`（自定义角色与 `fork` 放行）；
   - 派 `worker` 必须携带目标文件指针与验收/测试关键词；
   - 派 `reviewer` / `reviewer-logic` 必须携带精确文件或 `diff` 指针，挡住满仓盲扫；
-  - 幂等写入 `~/.claude/settings.json` 并自动备份，异常输入 fail-open，绝不影响用户已有 hook。
+  - **常开脱敏账本（`~/.claude/hooks/agent-guard-trace.jsonl`）**：每次 `Agent` 派发判定自动追加一行脱敏元数据（`ts`、`subagent_type`、`model`、`effort`、`decision`、`reason`、`prompt_chars`，绝不落盘 `prompt` 正文），失败静默吞错不阻断工具调用；
+  - 安装期自动校验各角色 `effort` 合法档位，并在写入后对 hook 做冷启动自检；幂等写入 `~/.claude/settings.json` 并自动备份，异常输入 fail-open，绝不影响用户已有 hook。
 - **无侵入 `SessionStart` 上下文注入 hook（`hooks/agent-context.mjs`）**：
   - 同时支持 Claude Code（`settings.json`）与 Codex（`hooks.json`），在 `startup | resume | clear | compact | fork` 注入静态 `hookSpecificOutput.additionalContext`，完全不改 `CLAUDE.md` / `AGENTS.md`；
   - 传入 `--auto-delegate`（默认关闭，需用户显式开启）后，才注入用户授权声明、5 角色正向触发矩阵及防误拆/防过度扇出约束，让 `Agent` / `spawn_agent` 按场景自动触发；
